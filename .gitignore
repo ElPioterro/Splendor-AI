@@ -1,19 +1,16 @@
-# Pliki cache i bytecode
+# Bytecode
 __pycache__/
 *.py[cod]
-*$py.class
 
-# Środowiska wirtualne
+# Virtual environments
 venv/
 .venv/
 env/
 .env
 
-# Pliki generowane przez trening
-*.npy
-logs/*.csv
-!logs/.gitkeep
+# Training output (models, logs, ladder results)
+runs/
 
-# Pliki IDE
+# IDE
 .vscode/
 .idea/

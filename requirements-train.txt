@@ -1,0 +1,4 @@
+# Stage B: AlphaZero self-play training (CPU build of torch is fine)
+-r requirements.txt
+numpy>=1.26
+torch>=2.2

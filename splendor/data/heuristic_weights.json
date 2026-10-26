@@ -1,0 +1,13 @@
+{
+  "points": 1.0,
+  "bonus": 0.6,
+  "bonus_extra": 0.15,
+  "token": 0.05,
+  "gold": 0.12,
+  "noble": 0.483,
+  "reach": 0.2716,
+  "reach_bonus": 0.5,
+  "reserved": -0.3,
+  "win": 6.0,
+  "value_scale": 2.5
+}

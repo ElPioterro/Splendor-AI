@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splendor · Prometheus</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpolygon points='10,1 19,7 15.5,19 4.5,19 1,7' fill='%23e3b54a'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#menu" data-nav="menu"><span class="brand-gem"></span>Splendor <em>Prometheus</em></a>
+    <div class="status" id="status"></div>
+    <nav class="actions">
+      <button class="btn ghost" id="btn-hint" hidden>Hint</button>
+      <button class="btn ghost" id="btn-undo" hidden>Undo</button>
+      <button class="btn ghost" data-nav="menu">New game</button>
+      <button class="btn ghost" data-nav="stats">Training</button>
+    </nav>
+  </header>
+
+  <!-- Menu -->
+  <section id="view-menu" class="view">
+    <div class="menu">
+      <h1>Challenge the machine</h1>
+      <p class="lede">Collect gems, buy developments, attract nobles. First to 15 prestige ends the round —
+        the AI never sees the hidden cards, it has to reason like you do.</p>
+      <h2>Opponent</h2>
+      <div class="levels" id="levels"></div>
+      <h2>Who starts?</h2>
+      <div class="seg" id="seat">
+        <button data-seat="0" class="on">You</button>
+        <button data-seat="1">AI</button>
+        <button data-seat="random">Random</button>
+      </div>
+      <button class="btn primary big" id="btn-start">Start game</button>
+      <details class="rules">
+        <summary>Rules in one minute</summary>
+        <ul>
+          <li>On your turn do one thing: take 3 different gems, take 2 of one colour (only if 4+ are in the pile),
+            reserve a card (and get a gold joker), or buy a face-up or reserved card.</li>
+          <li>Bought cards give a permanent gem discount (bonus) of their colour, many also give prestige points.</li>
+          <li>You may hold at most 10 tokens at the end of your turn — return the excess.</li>
+          <li>A noble visits automatically when your bonuses meet its requirement (3 points).</li>
+          <li>When someone reaches 15 points the round is finished. Most points wins; ties go to fewer cards.</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- Game -->
+  <section id="view-game" class="view" hidden>
+    <div class="table">
+      <div class="board-col">
+        <div class="player-panel opp" id="opp"></div>
+        <div class="board">
+          <div class="tiers" id="tiers"></div>
+          <div class="nobles" id="nobles"></div>
+        </div>
+        <div class="player-panel me" id="me"></div>
+      </div>
+      <aside class="side-col">
+        <div class="panel bank">
+          <div class="panel-title">Bank</div>
+          <div class="bank-tokens" id="bank"></div>
+          <div class="selection" id="selection"></div>
+          <div class="bank-buttons">
+            <button class="btn primary" id="btn-take" disabled>Take gems</button>
+            <button class="btn ghost" id="btn-clear" disabled>Clear</button>
+          </div>
+          <button class="btn ghost wide" id="btn-pass" hidden>Pass (no legal move)</button>
+        </div>
+        <div class="panel insight" id="insight"></div>
+        <div class="panel log">
+          <div class="panel-title">Game log</div>
+          <ol id="log"></ol>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Training dashboard -->
+  <section id="view-stats" class="view" hidden>
+    <div class="stats">
+      <h1>Training</h1>
+      <p class="lede">Progress of the agents. Run <code>python -m splendor ladder …</code>,
+        <code>python -m splendor tune</code> or <code>python -m splendor train</code> to add data; this page refreshes every 15&nbsp;s.</p>
+      <div class="stats-grid">
+        <div class="panel"><div class="panel-title">Elo ladder</div><div id="ladder"></div></div>
+        <div class="panel"><div class="panel-title">Heuristic tuning (genetic algorithm)</div><div id="tune-chart"></div></div>
+        <div class="panel"><div class="panel-title">AlphaZero self-play — score vs. baseline</div><div id="az-chart"></div></div>
+        <div class="panel"><div class="panel-title">AlphaZero self-play — loss</div><div id="az-loss"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="modal" id="modal" hidden><div class="modal-card" id="modal-card"></div></div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

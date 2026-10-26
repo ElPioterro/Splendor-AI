@@ -427,6 +427,40 @@ def card_str(cid: int) -> str:
     return f"T{c.tier} {COLORS[c.color]} {c.points}pt [{cost}]"
 
 
+def action_info(s: State, a: int) -> dict:
+    """Structured description of action `a` in state `s` (before it is applied), for UIs.
+    A card reserved blind from a deck is not revealed (card is None)."""
+    p = s.current
+    info: dict = {"id": a, "text": describe_action(s, a)}
+    if a < A_TAKE2_DIFF:
+        info.update(kind="take", tokens=list(TAKE3_COMBOS[a]))
+    elif a < A_TAKE1:
+        info.update(kind="take", tokens=list(TAKE2_COMBOS[a - A_TAKE2_DIFF]))
+    elif a < A_TAKE2_SAME:
+        info.update(kind="take", tokens=[a - A_TAKE1])
+    elif a < A_RESERVE:
+        info.update(kind="take", tokens=[a - A_TAKE2_SAME] * 2)
+    elif a < A_RESERVE_DECK:
+        t, slot = divmod(a - A_RESERVE, 4)
+        info.update(kind="reserve", tier=t + 1, slot=slot, card=s.board[t][slot])
+    elif a < A_BUY:
+        info.update(kind="reserve_deck", tier=a - A_RESERVE_DECK + 1, card=None)
+    elif a < A_BUY_RESERVED:
+        t, slot = divmod(a - A_BUY, 4)
+        info.update(kind="buy", tier=t + 1, slot=slot, card=s.board[t][slot])
+    elif a < A_RETURN:
+        i = a - A_BUY_RESERVED
+        info.update(kind="buy_reserved", index=i, card=s.reserved[p][i])
+    elif a < A_NOBLE:
+        info.update(kind="return", token=a - A_RETURN)
+    elif a < A_PASS:
+        i = a - A_NOBLE
+        info.update(kind="noble", index=i, noble=s.nobles[i])
+    else:
+        info.update(kind="pass")
+    return info
+
+
 def describe_action(s: State, a: int) -> str:
     p = s.current
     if a < A_TAKE2_DIFF:
