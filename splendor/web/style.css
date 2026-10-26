@@ -38,7 +38,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 
 /* ---------- Top bar ---------- */
 .topbar {
-  position: sticky; top: 0; z-index: 20;
+  position: sticky; top: 0; z-index: 20; min-height: 56px;
   display: flex; align-items: center; gap: 16px;
   padding: 10px 20px;
   background: rgba(10, 15, 13, 0.85);
@@ -117,8 +117,9 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 }
 .card {
   --cc: var(--c-white);
+  --strip: calc(var(--card-h) * .2);
   background:
-    linear-gradient(180deg, rgba(255,255,255,.92) 0 30px, transparent 30px),
+    linear-gradient(180deg, rgba(255,255,255,.92) 0 var(--strip), transparent var(--strip)),
     conic-gradient(from 210deg at 70% 65%, color-mix(in srgb, var(--cc) 75%, #000) 0 25%, color-mix(in srgb, var(--cc) 55%, #fff) 0 45%, var(--cc) 0 70%, color-mix(in srgb, var(--cc) 70%, #000) 0);
   box-shadow: 0 2px 0 rgba(0,0,0,.35), 0 6px 16px rgba(0,0,0,.35);
   border: 1px solid rgba(0,0,0,.4);
@@ -129,9 +130,10 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .card.c2 { --cc: var(--c-green); }
 .card.c3 { --cc: var(--c-red); }
 .card.c4 { --cc: var(--c-black); }
-.card .pts { position: absolute; left: 8px; top: 0; font: 700 22px/30px var(--sans); color: #1b1714; }
-.card .bonus { position: absolute; right: 7px; top: 5px; width: 20px; height: 20px; }
-.card .cost { position: absolute; left: 6px; bottom: 6px; display: flex; flex-direction: column-reverse; gap: 3px; }
+.card .pts { position: absolute; left: 7%; top: 0; font: 700 calc(var(--card-h) * .15)/var(--strip) var(--sans); color: #1b1714; }
+.card .bonus { position: absolute; right: 6%; top: calc(var(--strip) * .17); width: calc(var(--card-h) * .13); height: calc(var(--card-h) * .13); }
+.card .cost { position: absolute; left: 5%; bottom: 4%; display: flex; flex-direction: column-reverse; gap: calc(var(--card-h) * .02); }
+.card .pip { width: calc(var(--card-h) * .145); height: calc(var(--card-h) * .145); font-size: calc(var(--card-h) * .083); }
 .card .tierpips { position: absolute; right: 8px; bottom: 7px; color: rgba(255,255,255,.75); font-size: 9px; letter-spacing: 1px; text-shadow: 0 1px 1px #000; }
 .pip {
   width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
@@ -148,7 +150,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 
 .card.affordable { box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(227,181,74,.55); }
 .card .short {
-  position: absolute; right: 6px; top: 32px; font-size: 10.5px; font-weight: 600;
+  position: absolute; right: 6px; top: calc(var(--strip) + 3px); font-size: 10.5px; font-weight: 600;
   background: rgba(0,0,0,.6); color: #fff; padding: 1px 6px; border-radius: 9px;
 }
 .card .overlay, .deck .overlay {
@@ -183,11 +185,6 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .deck.empty { opacity: .35; }
 
 .mini-card { --card-w: 84px; --card-h: 112px; }
-.mini-card .pts { font-size: 21px; line-height: 26px; }
-.mini-card .pip { width: 18px; height: 18px; font-size: 10.5px; }
-.mini-card.card { background:
-    linear-gradient(180deg, rgba(255,255,255,.92) 0 26px, transparent 26px),
-    conic-gradient(from 210deg at 70% 65%, color-mix(in srgb, var(--cc) 75%, #000) 0 25%, color-mix(in srgb, var(--cc) 55%, #fff) 0 45%, var(--cc) 0 70%, color-mix(in srgb, var(--cc) 70%, #000) 0); }
 .card-back { display: grid; place-items: center; font: 700 22px var(--serif); color: var(--gold); }
 
 /* ---------- Nobles ---------- */
@@ -216,7 +213,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .player-panel.active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset, 0 0 26px rgba(227,181,74,.12); }
 .who .name { font: 700 22px var(--serif); }
 .who .sub { color: var(--muted); font-size: 12px; }
-.who .score { font: 700 40px/1 var(--serif); color: var(--gold); }
+.who .score { font: 700 36px/1 var(--sans); color: var(--gold); }
 .who .score small { font-size: 15px; color: var(--muted); font-weight: 500; }
 .holdings { display: flex; gap: 10px; flex-wrap: wrap; }
 .hold { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 40px; }
@@ -324,12 +321,6 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
   .board { flex-direction: column-reverse; align-items: stretch; }
   .tiers { max-width: none; }
   .nobles { flex-direction: row; flex-wrap: wrap; }
-  .card .pts { font-size: 19px; line-height: 22px; left: 5px; }
-  .card { background:
-    linear-gradient(180deg, rgba(255,255,255,.92) 0 22px, transparent 22px),
-    conic-gradient(from 210deg at 70% 65%, color-mix(in srgb, var(--cc) 75%, #000) 0 25%, color-mix(in srgb, var(--cc) 55%, #fff) 0 45%, var(--cc) 0 70%, color-mix(in srgb, var(--cc) 70%, #000) 0); }
-  .card .bonus { width: 14px; height: 14px; top: 4px; right: 4px; }
-  .pip { width: 16px; height: 16px; font-size: 9.5px; }
   .card .tierpips, .card .short { display: none; }
   .deck .tier-label { font-size: 20px; }
   .player-panel { grid-template-columns: 1fr; gap: 10px; }
@@ -342,4 +333,53 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
   .noble .crest { display: none; }
   .stats-grid { grid-template-columns: 1fr; }
   .menu h1, .stats h1 { font-size: 34px; }
+}
+
+/* ---------- Desktop: fit the whole table in the window (no page zoom needed) ---------- */
+@media (min-width: 1100px) and (min-height: 560px) {
+  #view-game .table {
+    /* 300px = top bar + paddings + both player panels + gaps; the rest is 3 card rows */
+    --card-h: clamp(96px, calc((100dvh - 300px) / 3), 215px);
+    --card-w: calc(var(--card-h) * .75);
+    --noble: calc((var(--card-h) * 3 - 16px) / 5);
+    height: calc(100dvh - 57px);  /* top bar is 56px + 1px border */
+    max-width: 1500px;
+    padding: 12px 20px;
+    grid-template-rows: 100%;
+  }
+  .board-col { display: grid; grid-template-rows: auto 1fr auto; gap: 10px; min-height: 0; }
+  .board { justify-content: center; min-height: 0; }
+  .tiers { flex: none; max-width: none; gap: 8px; }
+  .tier-row { display: flex; gap: 8px; }
+  .tier-row > .card, .tier-row > .deck { width: var(--card-w); height: var(--card-h); aspect-ratio: auto; flex: none; }
+  .deck .tier-label { font-size: calc(var(--card-h) * .2); }
+  .nobles { gap: 4px; }
+  .board .noble { width: var(--noble); height: var(--noble); }
+  .board .noble .pts { font-size: calc(var(--noble) * .24); }
+  .board .noble .req .sq { width: calc(var(--noble) * .2); height: calc(var(--noble) * .2); font-size: calc(var(--noble) * .12); }
+  .board .noble .req { gap: 2px; }
+  .board .noble .crest { font-size: calc(var(--noble) * .26); }
+
+  .player-panel { height: 92px; padding: 6px 14px; grid-template-columns: 140px minmax(0, 1fr) auto; }
+  .who .name { font-size: 18px; line-height: 1.1; }
+  .who .score { font-size: 26px; }
+  .who .sub { font-size: 11.5px; }
+  .hold { gap: 2px; }
+  .hold .bonus-chip { width: 26px; height: 30px; font-size: 13.5px; }
+  .hold .tok { width: 26px; height: 26px; font-size: 13px; }
+  .player-panel .mini-card { --card-h: 78px; --card-w: 58px; }
+  .player-panel .reserved .slot { width: 58px; height: 78px; }
+  .player-panel .noble.small { width: 50px; height: 50px; }
+
+  .side-col { min-height: 0; gap: 10px; }
+  .panel { padding: 12px; }
+  .panel-title { margin-bottom: 8px; }
+  .token { width: 52px; height: 52px; font-size: 17px; }
+  .bank-tokens { gap: 24px 8px; }
+  .selection { margin-top: 20px; min-height: 28px; }
+  .log { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .log ol { max-height: none; flex: 1; min-height: 0; }
+}
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 760px) {
+  .insight .top { display: none; }  /* keep the log usable on short screens */
 }
