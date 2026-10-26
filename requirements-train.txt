@@ -1,4 +1,4 @@
 # Stage B: AlphaZero self-play training (CPU build of torch is fine)
 -r requirements.txt
-numpy>=1.26
+numpy>=2.1     # 1.26 builds without optimised BLAS make inference ~10x slower
 torch>=2.2

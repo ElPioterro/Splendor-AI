@@ -1,0 +1,222 @@
+"""AlphaZero self-play training loop (CPU friendly).
+
+Each iteration:
+  1. self-play: worker processes play games and record (state, search visit distribution,
+     final result). The first `--bootstrap` iterations use the heuristic MCTS agent as the
+     player ("expert iteration"), so the network doesn't start from random play;
+  2. train the network on the replay buffer (policy cross-entropy + value MSE);
+  3. gate: the new network plays the current best; it becomes best if it scores >= 55%;
+  4. every `--baseline-every` iterations, best plays a fixed MCTS baseline (dashboard curve).
+
+Everything lives in --out (default runs/az): latest.pt/.npz, best.npz, buffer.npz, log.csv.
+Re-running the command resumes where it stopped.
+
+    python -m splendor train --iterations 40
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import random
+import shutil
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+from ..agents import MCTSAgent
+from ..arena import MAX_TURNS, match
+from ..engine import N_ACTIONS, apply_action, determinize, new_game
+from .agent import AlphaZeroAgent
+from .encode import STATE_DIM, encode
+
+LOG_FIELDS = ["iteration", "time", "player", "games", "positions", "buffer", "policy_loss", "value_loss",
+              "score_vs_best", "promoted", "score_vs_baseline", "minutes"]
+
+
+# ---------------------------------------------------------------- self-play
+
+def selfplay_game(args) -> tuple[list, list, list]:
+    """Play one game; return (states, policies, value targets)."""
+    kind, model, sims, seed, temp_moves = args
+    rng = random.Random(seed)
+    s = new_game(2, rng=rng)
+    if kind == "mcts":
+        agents = [MCTSAgent(iters=sims, seed=seed + i) for i in range(2)]
+    else:
+        agents = [AlphaZeroAgent(model, iters=sims, noise_frac=0.25, seed=seed + i) for i in range(2)]
+    xs, pis, players = [], [], []
+    moves = 0
+    while not s.done and s.turn < MAX_TURNS * 2:
+        ag = agents[s.current]
+        explore = moves < temp_moves
+        if kind != "mcts":
+            ag.temperature = 1.0 if explore else 0.0
+        view = determinize(s, s.current, rng)
+        a = ag.act(view)
+        info = ag.info()
+        if kind == "mcts":
+            visits = info.get("visits") or {a: 1}  # forced move: no search was run
+            pi = np.zeros(N_ACTIONS, dtype=np.float32)
+            for k, n in visits.items():
+                pi[k] = n
+            pi /= pi.sum()
+            if explore and len(visits) > 1:  # sample proportionally to visits for variety
+                a = int(np.random.default_rng(seed + moves).choice(N_ACTIONS, p=pi))
+        else:
+            pi = info["policy"]
+        if info.get("simulations", 0) > 0:  # skip forced moves
+            xs.append(encode(s))
+            pis.append(pi)
+            players.append(s.current)
+        apply_action(s, a)
+        moves += 1
+    if s.done:
+        winners = s.winners
+    else:
+        key = [(s.points[p], -len(s.bought[p])) for p in range(2)]
+        winners = tuple(p for p in range(2) if key[p] == max(key))
+    zs = [0.0 if len(winners) > 1 else (1.0 if p in winners else -1.0) for p in players]
+    return xs, pis, zs
+
+
+# ---------------------------------------------------------------- training
+
+def train_net(out: Path, X, P, Z, epochs: int, batch: int, lr: float) -> tuple[float, float]:
+    import torch
+    from .net import build_torch_net, export_numpy
+
+    torch.set_num_threads(max(1, (os.cpu_count() or 2) - 1))
+    net = build_torch_net()
+    latest = out / "latest.pt"
+    if latest.exists():
+        net.load_state_dict(torch.load(latest))
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
+    Xt, Pt, Zt = torch.from_numpy(X), torch.from_numpy(P), torch.from_numpy(Z)
+    n = len(Xt)
+    pl_sum = vl_sum = 0.0
+    steps = 0
+    net.train()
+    for _ in range(epochs):
+        perm = torch.randperm(n)
+        for i in range(0, n - batch + 1, batch):
+            idx = perm[i:i + batch]
+            logits, v = net(Xt[idx])
+            pl = -(Pt[idx] * torch.log_softmax(logits, dim=1)).sum(dim=1).mean()
+            vl = ((v - Zt[idx]) ** 2).mean()
+            loss = pl + vl
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            pl_sum += pl.item()
+            vl_sum += vl.item()
+            steps += 1
+    torch.save(net.state_dict(), latest)
+    export_numpy(net, out / "latest.npz")
+    return pl_sum / max(1, steps), vl_sum / max(1, steps)
+
+
+# ---------------------------------------------------------------- main loop
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="python -m splendor train", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--iterations", type=int, default=40)
+    ap.add_argument("--games", type=int, default=120, help="self-play games per iteration")
+    ap.add_argument("--sims", type=int, default=160, help="simulations per move in self-play")
+    ap.add_argument("--bootstrap", type=int, default=3, help="initial iterations played by heuristic MCTS")
+    ap.add_argument("--bootstrap-sims", type=int, default=300)
+    ap.add_argument("--temp-moves", type=int, default=16, help="exploratory (sampled) moves per game")
+    ap.add_argument("--buffer", type=int, default=250_000, help="replay buffer size (positions)")
+    ap.add_argument("--epochs", type=int, default=2)
+    ap.add_argument("--batch", type=int, default=256)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--eval-games", type=int, default=40)
+    ap.add_argument("--eval-sims", type=int, default=200)
+    ap.add_argument("--baseline", default="mcts:iters=400")
+    ap.add_argument("--baseline-every", type=int, default=2)
+    ap.add_argument("-j", "--workers", type=int, default=None)
+    ap.add_argument("--out", default="runs/az")
+    a = ap.parse_args(argv)
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    workers = a.workers or max(1, (os.cpu_count() or 2) - 1)
+    log_path = out / "log.csv"
+    done_iters = 0
+    if log_path.exists():
+        with log_path.open(encoding="utf-8") as f:
+            done_iters = sum(1 for _ in csv.DictReader(f))
+    buf_path = out / "buffer.npz"
+    if buf_path.exists():
+        b = np.load(buf_path)
+        X, P, Z = b["X"], b["P"], b["Z"]
+    else:
+        X = np.zeros((0, STATE_DIM), np.float32)
+        P = np.zeros((0, N_ACTIONS), np.float32)
+        Z = np.zeros((0,), np.float32)
+    print(f"AlphaZero training in {out}, resuming after {done_iters} iterations, buffer {len(X)} positions, "
+          f"{workers} workers")
+
+    for it in range(done_iters + 1, done_iters + a.iterations + 1):
+        t0 = time.perf_counter()
+        use_net = it > a.bootstrap and (out / "best.npz").exists()
+        kind = "az" if use_net else "mcts"
+        sims = a.sims if use_net else a.bootstrap_sims
+        model = str(out / "best.npz")
+        jobs = [(kind, model, sims, it * 100_000 + g, a.temp_moves) for g in range(a.games)]
+        xs, ps, zs = [], [], []
+        with ProcessPoolExecutor(workers) as ex:
+            for k, (gx, gp, gz) in enumerate(ex.map(selfplay_game, jobs), 1):
+                xs += gx
+                ps += gp
+                zs += gz
+                print(f"\r  it {it}: self-play ({kind}, {sims} sims) {k}/{a.games} games, {len(xs)} positions",
+                      end="", flush=True)
+        print()
+        X = np.concatenate([X, np.stack(xs)])[-a.buffer:]
+        P = np.concatenate([P, np.stack(ps)])[-a.buffer:]
+        Z = np.concatenate([Z, np.asarray(zs, np.float32)])[-a.buffer:]
+        np.savez(buf_path, X=X, P=P, Z=Z)
+
+        pl, vl = train_net(out, X, P, Z, a.epochs, a.batch, a.lr)
+        print(f"  it {it}: trained on {len(X)} positions, policy loss {pl:.3f}, value loss {vl:.3f}")
+
+        latest_spec = f"az:model={(out / 'latest.npz').as_posix()},iters={a.eval_sims}"
+        best_spec = f"az:model={(out / 'best.npz').as_posix()},iters={a.eval_sims}"
+        score_vs_best = ""
+        promoted = 0
+        if not (out / "best.npz").exists():
+            shutil.copy(out / "latest.npz", out / "best.npz")
+            promoted = 1
+        elif it > a.bootstrap:
+            r = match(latest_spec, best_spec, a.eval_games, seed=it * 1000, workers=workers)
+            score_vs_best = f"{r['win_rate_a']:.3f}"
+            if r["win_rate_a"] >= 0.55:
+                shutil.copy(out / "latest.npz", out / "best.npz")
+                promoted = 1
+        else:  # during bootstrap the newest net is always the best guess
+            shutil.copy(out / "latest.npz", out / "best.npz")
+            promoted = 1
+
+        score_vs_baseline = ""
+        if it % a.baseline_every == 0 or it == done_iters + a.iterations:
+            r = match(best_spec, a.baseline, a.eval_games, seed=99_000 + it, workers=workers)
+            score_vs_baseline = f"{r['win_rate_a']:.3f}"
+
+        minutes = (time.perf_counter() - t0) / 60
+        row = dict(iteration=it, time=time.strftime("%Y-%m-%d %H:%M"), player=kind, games=a.games,
+                   positions=len(xs), buffer=len(X), policy_loss=f"{pl:.4f}", value_loss=f"{vl:.4f}",
+                   score_vs_best=score_vs_best, promoted=promoted, score_vs_baseline=score_vs_baseline,
+                   minutes=f"{minutes:.1f}")
+        new = not log_path.exists()
+        with log_path.open("a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+            if new:
+                w.writeheader()
+            w.writerow(row)
+        print(f"  it {it} done in {minutes:.1f} min, vs best {score_vs_best or '-'}"
+              f"{' (promoted)' if promoted else ''}, vs baseline {score_vs_baseline or '-'}")

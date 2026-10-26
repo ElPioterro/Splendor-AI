@@ -139,6 +139,7 @@ class MCTSAgent(Agent):
         top = sorted(root.N, key=lambda a: -root.N[a])[:5]
         self._last = {
             "simulations": n,
+            "visits": dict(root.N),
             "top": [(a, root.N[a], root.W[a] / root.N[a]) for a in top],
             "win_estimate": root.W[best] / root.N[best],
         }

@@ -14,6 +14,11 @@ import sys
 
 
 def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["train"]:  # the trainer has its own argument parser
+        from .az.train import main as train_main
+        train_main(argv[1:])
+        return
     ap = argparse.ArgumentParser(prog="python -m splendor", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -44,8 +49,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--opponent", default="greedy", help="agent kind used for evaluation games")
     p.add_argument("-j", "--workers", type=int, default=None)
 
-    p = sub.add_parser("train", help="AlphaZero self-play training")
-    p.add_argument("args", nargs=argparse.REMAINDER)
+    sub.add_parser("train", help="AlphaZero self-play training (see: train --help)")
 
     a = ap.parse_args(argv)
     if a.cmd == "play":
@@ -63,9 +67,6 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "tune":
         from .tune import run
         run(a.generations, a.population, a.games, a.opponent, a.workers)
-    elif a.cmd == "train":
-        from .az.train import main as train_main
-        train_main(a.args)
 
 
 if __name__ == "__main__":

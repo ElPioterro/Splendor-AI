@@ -37,7 +37,7 @@ LEVELS = [
     {"id": "expert", "name": "Expert", "spec": "mcts:time=1.5", "blurb": "Tree search, 1.5 s per move."},
     {"id": "master", "name": "Master", "spec": "mcts:time=4", "blurb": "Deep tree search, 4 s per move."},
 ]
-AZ_MODEL = RUNS_DIR / "az" / "best.pt"
+AZ_MODEL = RUNS_DIR / "az" / "best.npz"
 
 
 def available_levels() -> list[dict]:

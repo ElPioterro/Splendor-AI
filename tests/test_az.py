@@ -1,0 +1,57 @@
+import random
+
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from splendor.az.agent import AlphaZeroAgent  # noqa: E402
+from splendor.az.encode import STATE_DIM, encode  # noqa: E402
+from splendor.az.net import NumpyNet, build_torch_net, export_numpy  # noqa: E402
+from splendor.az.train import selfplay_game  # noqa: E402
+from splendor.engine import A_RESERVE_DECK, apply_action, determinize, legal_actions, new_game  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def model(tmp_path_factory):
+    path = tmp_path_factory.mktemp("az") / "net.npz"
+    net = build_torch_net()
+    export_numpy(net, path)
+    return net, path
+
+
+def test_encoding_shape_and_no_hidden_leak():
+    s = new_game(2, seed=2)
+    assert encode(s).shape == (STATE_DIM,)
+    apply_action(s, A_RESERVE_DECK + 2)  # player 0 reserves blind; player 1 to move
+    # From player 1's view, re-dealing the hidden card must not change the encoding.
+    a = encode(determinize(s, 1, random.Random(1)))
+    b = encode(determinize(s, 1, random.Random(2)))
+    assert (a == b).all()
+
+
+def test_numpy_net_matches_torch(model):
+    net, path = model
+    x = encode(new_game(2, seed=5))
+    with torch.no_grad():
+        lt, vt = net(torch.from_numpy(x)[None])
+    ln, vn = NumpyNet(path)(x)
+    assert abs(lt[0].numpy() - ln).max() < 1e-4 and abs(float(vt[0]) - vn) < 1e-4
+
+
+def test_az_agent_plays_legal_moves(model):
+    _, path = model
+    agent = AlphaZeroAgent(path, iters=30, seed=0, noise_frac=0.25, temperature=1.0)
+    s = new_game(2, seed=6)
+    for _ in range(20):
+        a = agent.act(determinize(s, s.current, random.Random(0)))
+        assert a in legal_actions(s)
+        assert abs(agent.info()["policy"].sum() - 1) < 1e-5
+        apply_action(s, a)
+
+
+def test_selfplay_produces_training_data(model):
+    _, path = model
+    xs, pis, zs = selfplay_game(("mcts", str(path), 20, 1, 4))
+    assert len(xs) == len(pis) == len(zs) > 10
+    assert set(zs) <= {-1.0, 0.0, 1.0}
+    assert all(abs(p.sum() - 1) < 1e-5 for p in pis)
