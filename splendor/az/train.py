@@ -18,9 +18,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime as dt
+import math
 import os
 import random
 import shutil
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -34,7 +37,7 @@ from .agent import AlphaZeroAgent
 from .encode import STATE_DIM, encode
 
 LOG_FIELDS = ["iteration", "time", "player", "games", "positions", "buffer", "policy_loss", "value_loss",
-              "score_vs_best", "promoted", "score_vs_baseline", "minutes"]
+              "fresh_value_loss", "score_vs_best", "promoted", "score_vs_baseline", "minutes"]
 
 
 # ---------------------------------------------------------------- self-play
@@ -85,7 +88,12 @@ def selfplay_game(args) -> tuple[list, list, list]:
 
 # ---------------------------------------------------------------- training
 
-def train_net(out: Path, X, P, Z, epochs: int, batch: int, lr: float) -> tuple[float, float]:
+def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float,
+              fresh: tuple[np.ndarray, np.ndarray]) -> tuple[float, float, float]:
+    """Train `steps` minibatches sampled uniformly from the buffer. Returns (policy loss,
+    value loss, value loss on `fresh` positions measured *before* training). The fresh loss
+    is not inflated by memorisation, so a gap between it and the training value loss
+    means the net is overfitting the buffer."""
     import torch
     from .net import build_torch_net, export_numpy
 
@@ -94,44 +102,60 @@ def train_net(out: Path, X, P, Z, epochs: int, batch: int, lr: float) -> tuple[f
     latest = out / "latest.pt"
     if latest.exists():
         net.load_state_dict(torch.load(latest))
+    net.eval()
+    with torch.no_grad():
+        _, v = net(torch.from_numpy(fresh[0]))
+        fresh_vl = float(((v - torch.from_numpy(fresh[1])) ** 2).mean())
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
     Xt, Pt, Zt = torch.from_numpy(X), torch.from_numpy(P), torch.from_numpy(Z)
     n = len(Xt)
     pl_sum = vl_sum = 0.0
-    steps = 0
     net.train()
-    for _ in range(epochs):
-        perm = torch.randperm(n)
-        for i in range(0, n - batch + 1, batch):
-            idx = perm[i:i + batch]
-            logits, v = net(Xt[idx])
-            pl = -(Pt[idx] * torch.log_softmax(logits, dim=1)).sum(dim=1).mean()
-            vl = ((v - Zt[idx]) ** 2).mean()
-            loss = pl + vl
-            opt.zero_grad()
-            loss.backward()
-            opt.step()
-            pl_sum += pl.item()
-            vl_sum += vl.item()
-            steps += 1
+    for _ in range(steps):
+        idx = torch.randint(0, n, (batch,))
+        logits, v = net(Xt[idx])
+        pl = -(Pt[idx] * torch.log_softmax(logits, dim=1)).sum(dim=1).mean()
+        vl = ((v - Zt[idx]) ** 2).mean()
+        loss = pl + vl
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        pl_sum += pl.item()
+        vl_sum += vl.item()
     torch.save(net.state_dict(), latest)
     export_numpy(net, out / "latest.npz")
-    return pl_sum / max(1, steps), vl_sum / max(1, steps)
+    return pl_sum / max(1, steps), vl_sum / max(1, steps), fresh_vl
 
 
 # ---------------------------------------------------------------- main loop
 
+def keep_awake() -> None:
+    """Ask Windows not to idle-sleep while this process runs (no power settings are changed;
+    the request ends with the process). Closing the lid or pressing power still sleeps."""
+    if sys.platform != "win32":
+        print("--keep-awake only works on Windows; ignoring.")
+        return
+    import ctypes
+
+    es_continuous, es_system_required = 0x80000000, 0x00000001
+    if ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required):
+        print("Keeping the computer awake while training.")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m splendor train", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--iterations", type=int, default=40)
+    ap.add_argument("--iterations", type=int, default=40, help="maximum iterations to run")
+    ap.add_argument("--until", default=None, metavar="HH:MM",
+                    help="don't start an iteration that would end after this local time")
     ap.add_argument("--games", type=int, default=120, help="self-play games per iteration")
     ap.add_argument("--sims", type=int, default=160, help="simulations per move in self-play")
     ap.add_argument("--bootstrap", type=int, default=3, help="initial iterations played by heuristic MCTS")
     ap.add_argument("--bootstrap-sims", type=int, default=300)
     ap.add_argument("--temp-moves", type=int, default=16, help="exploratory (sampled) moves per game")
     ap.add_argument("--buffer", type=int, default=250_000, help="replay buffer size (positions)")
-    ap.add_argument("--epochs", type=int, default=2)
+    ap.add_argument("--reuse", type=float, default=4.0,
+                    help="training samples per new position (minibatches = reuse * new / batch)")
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--eval-games", type=int, default=40)
@@ -140,7 +164,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--baseline-every", type=int, default=2)
     ap.add_argument("-j", "--workers", type=int, default=None)
     ap.add_argument("--out", default="runs/az")
+    ap.add_argument("--keep-awake", action="store_true", help="prevent idle sleep while training (Windows)")
     a = ap.parse_args(argv)
+    if a.keep_awake:
+        keep_awake()
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -149,7 +176,25 @@ def main(argv: list[str] | None = None) -> None:
     done_iters = 0
     if log_path.exists():
         with log_path.open(encoding="utf-8") as f:
-            done_iters = sum(1 for _ in csv.DictReader(f))
+            reader = csv.DictReader(f)
+            old_rows = list(reader)
+            old_fields = reader.fieldnames
+        done_iters = len(old_rows)
+        if old_fields != LOG_FIELDS:  # log written by an older version: rewrite with new columns
+            with log_path.open("w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+                w.writeheader()
+                for r in old_rows:
+                    w.writerow({k: r.get(k, "") for k in LOG_FIELDS})
+    deadline = None
+    if a.until:
+        hh, mm = map(int, a.until.split(":"))
+        now = dt.datetime.now()
+        deadline = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if deadline <= now:
+            deadline += dt.timedelta(days=1)
+        print(f"Training until {deadline:%Y-%m-%d %H:%M}")
+    last_minutes = 0.0
     buf_path = out / "buffer.npz"
     if buf_path.exists():
         b = np.load(buf_path)
@@ -162,6 +207,9 @@ def main(argv: list[str] | None = None) -> None:
           f"{workers} workers")
 
     for it in range(done_iters + 1, done_iters + a.iterations + 1):
+        if deadline and dt.datetime.now() + dt.timedelta(minutes=last_minutes) > deadline:
+            print(f"Stopping: the next iteration would end after {deadline:%H:%M}.")
+            break
         t0 = time.perf_counter()
         use_net = it > a.bootstrap and (out / "best.npz").exists()
         kind = "az" if use_net else "mcts"
@@ -182,8 +230,11 @@ def main(argv: list[str] | None = None) -> None:
         Z = np.concatenate([Z, np.asarray(zs, np.float32)])[-a.buffer:]
         np.savez(buf_path, X=X, P=P, Z=Z)
 
-        pl, vl = train_net(out, X, P, Z, a.epochs, a.batch, a.lr)
-        print(f"  it {it}: trained on {len(X)} positions, policy loss {pl:.3f}, value loss {vl:.3f}")
+        steps = max(1, math.ceil(a.reuse * len(xs) / a.batch))
+        fresh = (np.stack(xs), np.asarray(zs, np.float32))
+        pl, vl, fvl = train_net(out, X, P, Z, steps, a.batch, a.lr, fresh)
+        print(f"  it {it}: {steps} minibatches from {len(X)} positions, policy loss {pl:.3f}, "
+              f"value loss {vl:.3f} (fresh games {fvl:.3f})")
 
         latest_spec = f"az:model={(out / 'latest.npz').as_posix()},iters={a.eval_sims}"
         best_spec = f"az:model={(out / 'best.npz').as_posix()},iters={a.eval_sims}"
@@ -207,9 +258,10 @@ def main(argv: list[str] | None = None) -> None:
             r = match(best_spec, a.baseline, a.eval_games, seed=99_000 + it, workers=workers)
             score_vs_baseline = f"{r['win_rate_a']:.3f}"
 
-        minutes = (time.perf_counter() - t0) / 60
+        minutes = last_minutes = (time.perf_counter() - t0) / 60
         row = dict(iteration=it, time=time.strftime("%Y-%m-%d %H:%M"), player=kind, games=a.games,
                    positions=len(xs), buffer=len(X), policy_loss=f"{pl:.4f}", value_loss=f"{vl:.4f}",
+                   fresh_value_loss=f"{fvl:.4f}",
                    score_vs_best=score_vs_best, promoted=promoted, score_vs_baseline=score_vs_baseline,
                    minutes=f"{minutes:.1f}")
         new = not log_path.exists()

@@ -551,6 +551,8 @@ async function loadStats() {
     ? lineChart([
         { name: "policy loss", color: "#e3b54a", pts: az.map((r) => [+r.iteration, +r.policy_loss]) },
         { name: "value loss", color: "#d24646", pts: az.map((r) => [+r.iteration, +r.value_loss]) },
+        { name: "value loss on fresh games", color: "#8fb6ff",
+          pts: az.filter((r) => r.fresh_value_loss).map((r) => [+r.iteration, +r.fresh_value_loss]) },
       ], { xLabel: "iteration" })
     : `<div class="empty-note">—</div>`;
 }
