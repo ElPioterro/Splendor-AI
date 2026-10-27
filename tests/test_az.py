@@ -52,11 +52,18 @@ def test_az_agent_plays_legal_moves(model):
 def test_selfplay_produces_training_data(model):
     _, path = model
     for kind in ("mcts", "az"):
-        xs, pis, zs, qs = selfplay_game((kind, str(path), 20, 1, 4))
+        xs, pis, zs, qs = selfplay_game((kind, str(path), 20, 1, 4, 1.0, 20))
         assert len(xs) == len(pis) == len(zs) == len(qs) > 10
         assert set(zs) <= {-1.0, 0.0, 1.0}
         assert all(-1.0 <= q <= 1.0 for q in qs)
         assert all(abs(p.sum() - 1) < 1e-5 for p in pis)
+
+
+def test_selfplay_records_only_a_fraction_of_moves(model):
+    _, path = model
+    full, _, _, _ = selfplay_game(("az", str(path), 8, 3, 4, 1.0, 8))
+    part, _, _, _ = selfplay_game(("az", str(path), 8, 3, 4, 0.25, 4))
+    assert 0 < len(part) < len(full) / 2
 
 
 def test_gate_needs_a_clear_win():

@@ -2,7 +2,11 @@
 
 Each iteration:
   1. self-play: worker processes play games and record (state, search visit distribution,
-     final result). The first `--bootstrap` iterations use the heuristic MCTS agent as the
+     final result, search value). Only a random `--record` fraction of moves get a full
+     search and are recorded; the rest are played with a quick search (playout cap
+     randomisation, as in KataGo). Each game then adds only ~15 positions that all share
+     its result, so the buffer covers many more games and the net can't just learn which
+     game a position came from. The first `--bootstrap` iterations use the heuristic MCTS agent as the
      player ("expert iteration"), so the network doesn't start from random play;
   2. train the network on the replay buffer (policy cross-entropy + value MSE). The value
      target mixes the final result with the search's own estimate at that move (`--q-mix`):
@@ -49,7 +53,7 @@ LOG_FIELDS = ["iteration", "time", "player", "games", "positions", "buffer", "po
 def selfplay_game(args) -> tuple[list, list, list, list]:
     """Play one game; return (states, policies, results, search values), the last two in
     [-1, 1] from the point of view of the player to move."""
-    kind, model, sims, seed, temp_moves = args
+    kind, model, sims, seed, temp_moves, record, fast_sims = args
     rng = random.Random(seed)
     s = new_game(2, rng=rng)
     if kind == "mcts":
@@ -61,8 +65,11 @@ def selfplay_game(args) -> tuple[list, list, list, list]:
     while not s.done and s.turn < MAX_TURNS * 2:
         ag = agents[s.current]
         explore = moves < temp_moves
+        full = rng.random() < record
+        ag.iters = sims if full else fast_sims
         if kind != "mcts":
             ag.temperature = 1.0 if explore else 0.0
+            ag.noise_frac = 0.25 if full else 0.0
         view = determinize(s, s.current, rng)
         a = ag.act(view)
         info = ag.info()
@@ -76,7 +83,7 @@ def selfplay_game(args) -> tuple[list, list, list, list]:
                 a = int(np.random.default_rng(seed + moves).choice(N_ACTIONS, p=pi))
         else:
             pi = info["policy"]
-        if info.get("simulations", 0) > 0:  # skip forced moves
+        if full and info.get("simulations", 0) > 0:  # skip quick searches and forced moves
             xs.append(encode(s))
             pis.append(pi)
             qs.append(2.0 * info["win_estimate"] - 1.0)
@@ -160,18 +167,20 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--iterations", type=int, default=40, help="maximum iterations to run")
     ap.add_argument("--until", default=None, metavar="HH:MM",
                     help="don't start an iteration that would end after this local time")
-    ap.add_argument("--games", type=int, default=120, help="self-play games per iteration")
-    ap.add_argument("--sims", type=int, default=320, help="simulations per move in self-play")
+    ap.add_argument("--games", type=int, default=360, help="self-play games per iteration")
+    ap.add_argument("--sims", type=int, default=320, help="simulations per recorded move in self-play")
+    ap.add_argument("--record", type=float, default=0.25, help="fraction of moves searched fully and recorded")
+    ap.add_argument("--fast-sims", type=int, default=64, help="simulations for the other (unrecorded) moves")
     ap.add_argument("--bootstrap", type=int, default=3, help="initial iterations played by heuristic MCTS")
     ap.add_argument("--bootstrap-sims", type=int, default=300)
     ap.add_argument("--temp-moves", type=int, default=16, help="exploratory (sampled) moves per game")
-    ap.add_argument("--buffer", type=int, default=250_000, help="replay buffer size (positions)")
+    ap.add_argument("--buffer", type=int, default=150_000, help="replay buffer size (positions)")
     ap.add_argument("--reuse", type=float, default=2.0,
                     help="training samples per new position (minibatches = reuse * new / batch)")
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--weight-decay", type=float, default=0.05, help="AdamW weight decay (regularisation)")
-    ap.add_argument("--q-mix", type=float, default=0.5,
+    ap.add_argument("--q-mix", type=float, default=0.75,
                     help="value target = (1 - q) * game result + q * search value at that move")
     ap.add_argument("--gate-games", type=int, default=100, help="games between the new net and the best")
     ap.add_argument("--gate-z", type=float, default=1.28,
@@ -235,7 +244,8 @@ def main(argv: list[str] | None = None) -> None:
         kind = "az" if use_net else "mcts"
         sims = a.sims if use_net else a.bootstrap_sims
         model = str(out / "best.npz")
-        jobs = [(kind, model, sims, it * 100_000 + g, a.temp_moves) for g in range(a.games)]
+        record, fast_sims = (a.record, min(a.fast_sims, sims)) if use_net else (1.0, sims)
+        jobs = [(kind, model, sims, it * 100_000 + g, a.temp_moves, record, fast_sims) for g in range(a.games)]
         xs, ps, zs, qs = [], [], [], []
         with ProcessPoolExecutor(workers) as ex:
             for k, (gx, gp, gz, gq) in enumerate(ex.map(selfplay_game, jobs), 1):
