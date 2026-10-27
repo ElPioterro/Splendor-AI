@@ -7,7 +7,9 @@ Each iteration:
      randomisation, as in KataGo). Each game then adds only ~15 positions that all share
      its result, so the buffer covers many more games and the net can't just learn which
      game a position came from. The first `--bootstrap` iterations use the heuristic MCTS agent as the
-     player ("expert iteration"), so the network doesn't start from random play;
+     player ("expert iteration"), so the network doesn't start from random play; `--teach N`
+     does the same for the next N iterations of a resumed run, with a strong teacher
+     (`--teacher-sims`), so the net can learn from a better player than itself;
   2. train the network on the replay buffer (policy cross-entropy + value MSE). The value
      target mixes the final result with the search's own estimate at that move (`--q-mix`):
      a game's result is shared by all ~60 of its positions, so on its own it is noisy and
@@ -173,6 +175,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--fast-sims", type=int, default=64, help="simulations for the other (unrecorded) moves")
     ap.add_argument("--bootstrap", type=int, default=3, help="initial iterations played by heuristic MCTS")
     ap.add_argument("--bootstrap-sims", type=int, default=300)
+    ap.add_argument("--teach", type=int, default=0,
+                    help="the next N iterations learn from heuristic MCTS games instead of self-play")
+    ap.add_argument("--teacher-sims", type=int, default=1600, help="simulations per recorded move of the teacher")
     ap.add_argument("--temp-moves", type=int, default=16, help="exploratory (sampled) moves per game")
     ap.add_argument("--buffer", type=int, default=150_000, help="replay buffer size (positions)")
     ap.add_argument("--reuse", type=float, default=2.0,
@@ -213,6 +218,7 @@ def main(argv: list[str] | None = None) -> None:
                 w.writeheader()
                 for r in old_rows:
                     w.writerow({k: r.get(k, "") for k in LOG_FIELDS})
+    teach_until = done_iters + a.teach
     deadline = None
     if a.until:
         hh, mm = map(int, a.until.split(":"))
@@ -240,11 +246,16 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Stopping: the next iteration would end after {deadline:%H:%M}.")
             break
         t0 = time.perf_counter()
-        use_net = it > a.bootstrap and (out / "best.npz").exists()
+        teaching = it <= teach_until
+        use_net = it > a.bootstrap and not teaching and (out / "best.npz").exists()
         kind = "az" if use_net else "mcts"
-        sims = a.sims if use_net else a.bootstrap_sims
         model = str(out / "best.npz")
-        record, fast_sims = (a.record, min(a.fast_sims, sims)) if use_net else (1.0, sims)
+        if use_net:
+            sims, record, fast_sims = a.sims, a.record, min(a.fast_sims, a.sims)
+        elif teaching:
+            sims, record, fast_sims = a.teacher_sims, a.record, min(a.fast_sims, a.teacher_sims)
+        else:
+            sims, record, fast_sims = a.bootstrap_sims, 1.0, a.bootstrap_sims
         jobs = [(kind, model, sims, it * 100_000 + g, a.temp_moves, record, fast_sims) for g in range(a.games)]
         xs, ps, zs, qs = [], [], [], []
         with ProcessPoolExecutor(workers) as ex:

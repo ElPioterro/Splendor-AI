@@ -227,6 +227,9 @@ def make_agent(spec, seed: int | None = None) -> Agent:
     elif kind == "az":
         from .az.agent import AlphaZeroAgent  # needs torch
         agent = AlphaZeroAgent(seed=seed, **kw)
+    elif kind == "hybrid":
+        from .az.agent import HybridAgent  # needs numpy
+        agent = HybridAgent(seed=seed, **kw)
     else:
         raise ValueError(f"unknown agent '{spec}'")
     agent.name = spec

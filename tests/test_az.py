@@ -4,6 +4,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from splendor.agents import make_agent  # noqa: E402
 from splendor.az.agent import AlphaZeroAgent  # noqa: E402
 from splendor.az.encode import STATE_DIM, encode  # noqa: E402
 from splendor.az.net import NumpyNet, build_torch_net, export_numpy  # noqa: E402
@@ -46,6 +47,27 @@ def test_az_agent_plays_legal_moves(model):
         a = agent.act(determinize(s, s.current, random.Random(0)))
         assert a in legal_actions(s)
         assert abs(agent.info()["policy"].sum() - 1) < 1e-5
+        apply_action(s, a)
+
+
+def test_az_agent_with_heuristic_value_plays_legal_moves(model):
+    _, path = model
+    agent = AlphaZeroAgent(path, iters=30, seed=0, hv=1.0)
+    s = new_game(2, seed=7)
+    for _ in range(20):
+        a = agent.act(determinize(s, s.current, random.Random(0)))
+        assert a in legal_actions(s)
+        assert 0.0 <= agent.info().get("win_estimate", 0.5) <= 1.0  # absent on forced moves
+        apply_action(s, a)
+
+
+def test_hybrid_agent_plays_legal_moves(model):
+    _, path = model
+    agent = make_agent(f"hybrid:model={path},iters=30,pm=0.5", seed=0)
+    s = new_game(2, seed=8)
+    for _ in range(20):
+        a = agent.act(determinize(s, s.current, random.Random(0)))
+        assert a in legal_actions(s)
         apply_action(s, a)
 
 

@@ -2,6 +2,10 @@
 
 Like the heuristic MCTS agent, every simulation runs on a fresh determinization so the
 search never uses hidden cards. Works for 2-player games (the network's input format).
+
+`hv` blends the hand-made heuristic into the leaf value: 0 = network only (self-play),
+1 = heuristic only, with the network still choosing which moves to search first.
+HybridAgent goes the other way: heuristic MCTS with the network's policy in its priors.
 """
 
 from __future__ import annotations
@@ -13,7 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ..agents import Agent
+from .. import heuristic
+from ..agents import Agent, MCTSAgent
 from ..engine import N_ACTIONS, State, apply_action, determinize, legal_actions
 from .encode import encode
 from .net import NumpyNet
@@ -45,8 +50,11 @@ class AlphaZeroAgent(Agent):
 
     def __init__(self, model: str | Path = "runs/az/best.npz", iters: int = 400, time_limit: float | None = None,
                  c_puct: float = 1.5, fpu: float = 0.15, dirichlet_alpha: float = 0.3, noise_frac: float = 0.0,
-                 temperature: float = 0.0, seed: int | None = None, net: NumpyNet | None = None):
+                 temperature: float = 0.0, hv: float = 0.0, seed: int | None = None,
+                 net: NumpyNet | None = None):
         self.net = net or load_net(model)
+        self.hv = hv
+        self.w = heuristic.load_weights() if hv > 0 else None
         self.iters = iters
         self.time_limit = time_limit
         self.c_puct = c_puct
@@ -64,6 +72,8 @@ class AlphaZeroAgent(Agent):
         sub = np.exp(sub - sub.max())
         sub /= sub.sum()
         p_win = (v + 1.0) / 2.0
+        if self.hv > 0:
+            p_win = (1 - self.hv) * p_win + self.hv * heuristic.values(s, self.w)[s.current]
         vals = [0.0, 0.0]
         vals[s.current] = p_win
         vals[1 - s.current] = 1.0 - p_win
@@ -152,3 +162,24 @@ class AlphaZeroAgent(Agent):
             if u > best_u:
                 best_a, best_u = a, u
         return best_a
+
+
+class HybridAgent(MCTSAgent):
+    """The heuristic MCTS agent with the network's policy mixed into its move priors:
+    prior = (1 - pm) * heuristic prior + pm * network policy. Values stay heuristic."""
+
+    name = "hybrid"
+
+    def __init__(self, model: str | Path = "runs/az/best.npz", pm: float = 0.5, **kw):
+        super().__init__(**kw)
+        self.net = load_net(model)
+        self.pm = pm
+
+    def expand(self, s: State, actions: list[int]) -> tuple[dict[int, float], dict[int, list[float]]]:
+        priors, child_vals = super().expand(s, actions)
+        logits, _ = self.net(encode(s))
+        sub = logits[actions]
+        sub = np.exp(sub - sub.max())
+        sub /= sub.sum()
+        mixed = {a: (1 - self.pm) * priors[a] + self.pm * float(p) for a, p in zip(actions, sub)}
+        return mixed, child_vals
