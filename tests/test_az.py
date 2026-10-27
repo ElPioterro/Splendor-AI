@@ -7,7 +7,7 @@ torch = pytest.importorskip("torch")
 from splendor.az.agent import AlphaZeroAgent  # noqa: E402
 from splendor.az.encode import STATE_DIM, encode  # noqa: E402
 from splendor.az.net import NumpyNet, build_torch_net, export_numpy  # noqa: E402
-from splendor.az.train import selfplay_game  # noqa: E402
+from splendor.az.train import gate_passed, selfplay_game  # noqa: E402
 from splendor.engine import A_RESERVE_DECK, apply_action, determinize, legal_actions, new_game  # noqa: E402
 
 
@@ -51,7 +51,15 @@ def test_az_agent_plays_legal_moves(model):
 
 def test_selfplay_produces_training_data(model):
     _, path = model
-    xs, pis, zs = selfplay_game(("mcts", str(path), 20, 1, 4))
-    assert len(xs) == len(pis) == len(zs) > 10
-    assert set(zs) <= {-1.0, 0.0, 1.0}
-    assert all(abs(p.sum() - 1) < 1e-5 for p in pis)
+    for kind in ("mcts", "az"):
+        xs, pis, zs, qs = selfplay_game((kind, str(path), 20, 1, 4))
+        assert len(xs) == len(pis) == len(zs) == len(qs) > 10
+        assert set(zs) <= {-1.0, 0.0, 1.0}
+        assert all(-1.0 <= q <= 1.0 for q in qs)
+        assert all(abs(p.sum() - 1) < 1e-5 for p in pis)
+
+
+def test_gate_needs_a_clear_win():
+    assert not gate_passed(0.55, 100, 1.28)  # 55% of 100 games is within noise
+    assert gate_passed(0.60, 100, 1.28)
+    assert gate_passed(0.55, 1000, 1.28)

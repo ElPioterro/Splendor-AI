@@ -4,8 +4,12 @@ Each iteration:
   1. self-play: worker processes play games and record (state, search visit distribution,
      final result). The first `--bootstrap` iterations use the heuristic MCTS agent as the
      player ("expert iteration"), so the network doesn't start from random play;
-  2. train the network on the replay buffer (policy cross-entropy + value MSE);
-  3. gate: the new network plays the current best; it becomes best if it scores >= 55%;
+  2. train the network on the replay buffer (policy cross-entropy + value MSE). The value
+     target mixes the final result with the search's own estimate at that move (`--q-mix`):
+     a game's result is shared by all ~60 of its positions, so on its own it is noisy and
+     easy to memorise;
+  3. gate: the new network plays the current best and becomes best only if it wins clearly
+     (its score minus `--gate-z` standard errors is above 50%), not on a lucky run;
   4. every `--baseline-every` iterations, best plays a fixed MCTS baseline (dashboard curve).
 
 Everything lives in --out (default runs/az): latest.pt/.npz, best.npz, buffer.npz, log.csv.
@@ -42,8 +46,9 @@ LOG_FIELDS = ["iteration", "time", "player", "games", "positions", "buffer", "po
 
 # ---------------------------------------------------------------- self-play
 
-def selfplay_game(args) -> tuple[list, list, list]:
-    """Play one game; return (states, policies, value targets)."""
+def selfplay_game(args) -> tuple[list, list, list, list]:
+    """Play one game; return (states, policies, results, search values), the last two in
+    [-1, 1] from the point of view of the player to move."""
     kind, model, sims, seed, temp_moves = args
     rng = random.Random(seed)
     s = new_game(2, rng=rng)
@@ -51,7 +56,7 @@ def selfplay_game(args) -> tuple[list, list, list]:
         agents = [MCTSAgent(iters=sims, seed=seed + i) for i in range(2)]
     else:
         agents = [AlphaZeroAgent(model, iters=sims, noise_frac=0.25, seed=seed + i) for i in range(2)]
-    xs, pis, players = [], [], []
+    xs, pis, qs, players = [], [], [], []
     moves = 0
     while not s.done and s.turn < MAX_TURNS * 2:
         ag = agents[s.current]
@@ -74,6 +79,7 @@ def selfplay_game(args) -> tuple[list, list, list]:
         if info.get("simulations", 0) > 0:  # skip forced moves
             xs.append(encode(s))
             pis.append(pi)
+            qs.append(2.0 * info["win_estimate"] - 1.0)
             players.append(s.current)
         apply_action(s, a)
         moves += 1
@@ -83,17 +89,17 @@ def selfplay_game(args) -> tuple[list, list, list]:
         key = [(s.points[p], -len(s.bought[p])) for p in range(2)]
         winners = tuple(p for p in range(2) if key[p] == max(key))
     zs = [0.0 if len(winners) > 1 else (1.0 if p in winners else -1.0) for p in players]
-    return xs, pis, zs
+    return xs, pis, zs, qs
 
 
 # ---------------------------------------------------------------- training
 
-def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float,
+def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float, weight_decay: float,
               fresh: tuple[np.ndarray, np.ndarray]) -> tuple[float, float, float]:
-    """Train `steps` minibatches sampled uniformly from the buffer. Returns (policy loss,
-    value loss, value loss on `fresh` positions measured *before* training). The fresh loss
-    is not inflated by memorisation, so a gap between it and the training value loss
-    means the net is overfitting the buffer."""
+    """Train `steps` minibatches sampled uniformly from the buffer (Z: value targets).
+    Returns (policy loss, value loss, value loss on `fresh` positions measured *before*
+    training). The fresh loss is not inflated by memorisation, so a gap between it and the
+    training value loss means the net is overfitting the buffer."""
     import torch
     from .net import build_torch_net, export_numpy
 
@@ -106,7 +112,7 @@ def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float,
     with torch.no_grad():
         _, v = net(torch.from_numpy(fresh[0]))
         fresh_vl = float(((v - torch.from_numpy(fresh[1])) ** 2).mean())
-    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
     Xt, Pt, Zt = torch.from_numpy(X), torch.from_numpy(P), torch.from_numpy(Z)
     n = len(Xt)
     pl_sum = vl_sum = 0.0
@@ -129,6 +135,12 @@ def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float,
 
 # ---------------------------------------------------------------- main loop
 
+def gate_passed(score: float, games: int, z: float) -> bool:
+    """True if `score` over `games` beats 50% by more than z standard errors (taken at
+    p = 0.5, i.e. assuming the two nets are equally strong)."""
+    return score - z * 0.5 / math.sqrt(games) > 0.5
+
+
 def keep_awake() -> None:
     """Ask Windows not to idle-sleep while this process runs (no power settings are changed;
     the request ends with the process). Closing the lid or pressing power still sleeps."""
@@ -149,19 +161,25 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--until", default=None, metavar="HH:MM",
                     help="don't start an iteration that would end after this local time")
     ap.add_argument("--games", type=int, default=120, help="self-play games per iteration")
-    ap.add_argument("--sims", type=int, default=160, help="simulations per move in self-play")
+    ap.add_argument("--sims", type=int, default=320, help="simulations per move in self-play")
     ap.add_argument("--bootstrap", type=int, default=3, help="initial iterations played by heuristic MCTS")
     ap.add_argument("--bootstrap-sims", type=int, default=300)
     ap.add_argument("--temp-moves", type=int, default=16, help="exploratory (sampled) moves per game")
     ap.add_argument("--buffer", type=int, default=250_000, help="replay buffer size (positions)")
-    ap.add_argument("--reuse", type=float, default=4.0,
+    ap.add_argument("--reuse", type=float, default=2.0,
                     help="training samples per new position (minibatches = reuse * new / batch)")
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3)
-    ap.add_argument("--eval-games", type=int, default=40)
+    ap.add_argument("--weight-decay", type=float, default=0.05, help="AdamW weight decay (regularisation)")
+    ap.add_argument("--q-mix", type=float, default=0.5,
+                    help="value target = (1 - q) * game result + q * search value at that move")
+    ap.add_argument("--gate-games", type=int, default=100, help="games between the new net and the best")
+    ap.add_argument("--gate-z", type=float, default=1.28,
+                    help="promote only if score - z * standard error > 50%% (1.28: 90%% one-sided)")
     ap.add_argument("--eval-sims", type=int, default=200)
     ap.add_argument("--baseline", default="mcts:iters=400")
-    ap.add_argument("--baseline-every", type=int, default=2)
+    ap.add_argument("--baseline-games", type=int, default=100)
+    ap.add_argument("--baseline-every", type=int, default=4)
     ap.add_argument("-j", "--workers", type=int, default=None)
     ap.add_argument("--out", default="runs/az")
     ap.add_argument("--keep-awake", action="store_true", help="prevent idle sleep while training (Windows)")
@@ -199,10 +217,12 @@ def main(argv: list[str] | None = None) -> None:
     if buf_path.exists():
         b = np.load(buf_path)
         X, P, Z = b["X"], b["P"], b["Z"]
+        Q = b["Q"] if "Q" in b else Z.copy()  # older buffers have no search values
     else:
         X = np.zeros((0, STATE_DIM), np.float32)
         P = np.zeros((0, N_ACTIONS), np.float32)
         Z = np.zeros((0,), np.float32)
+        Q = np.zeros((0,), np.float32)
     print(f"AlphaZero training in {out}, resuming after {done_iters} iterations, buffer {len(X)} positions, "
           f"{workers} workers")
 
@@ -216,23 +236,26 @@ def main(argv: list[str] | None = None) -> None:
         sims = a.sims if use_net else a.bootstrap_sims
         model = str(out / "best.npz")
         jobs = [(kind, model, sims, it * 100_000 + g, a.temp_moves) for g in range(a.games)]
-        xs, ps, zs = [], [], []
+        xs, ps, zs, qs = [], [], [], []
         with ProcessPoolExecutor(workers) as ex:
-            for k, (gx, gp, gz) in enumerate(ex.map(selfplay_game, jobs), 1):
+            for k, (gx, gp, gz, gq) in enumerate(ex.map(selfplay_game, jobs), 1):
                 xs += gx
                 ps += gp
                 zs += gz
+                qs += gq
                 print(f"\r  it {it}: self-play ({kind}, {sims} sims) {k}/{a.games} games, {len(xs)} positions",
                       end="", flush=True)
         print()
         X = np.concatenate([X, np.stack(xs)])[-a.buffer:]
         P = np.concatenate([P, np.stack(ps)])[-a.buffer:]
         Z = np.concatenate([Z, np.asarray(zs, np.float32)])[-a.buffer:]
-        np.savez(buf_path, X=X, P=P, Z=Z)
+        Q = np.concatenate([Q, np.asarray(qs, np.float32)])[-a.buffer:]
+        np.savez(buf_path, X=X, P=P, Z=Z, Q=Q)
 
         steps = max(1, math.ceil(a.reuse * len(xs) / a.batch))
         fresh = (np.stack(xs), np.asarray(zs, np.float32))
-        pl, vl, fvl = train_net(out, X, P, Z, steps, a.batch, a.lr, fresh)
+        target = ((1 - a.q_mix) * Z + a.q_mix * Q).astype(np.float32)
+        pl, vl, fvl = train_net(out, X, P, target, steps, a.batch, a.lr, a.weight_decay, fresh)
         print(f"  it {it}: {steps} minibatches from {len(X)} positions, policy loss {pl:.3f}, "
               f"value loss {vl:.3f} (fresh games {fvl:.3f})")
 
@@ -244,9 +267,9 @@ def main(argv: list[str] | None = None) -> None:
             shutil.copy(out / "latest.npz", out / "best.npz")
             promoted = 1
         elif it > a.bootstrap:
-            r = match(latest_spec, best_spec, a.eval_games, seed=it * 1000, workers=workers)
+            r = match(latest_spec, best_spec, a.gate_games, seed=it * 1000, workers=workers)
             score_vs_best = f"{r['win_rate_a']:.3f}"
-            if r["win_rate_a"] >= 0.55:
+            if gate_passed(r["win_rate_a"], r["games"], a.gate_z):
                 shutil.copy(out / "latest.npz", out / "best.npz")
                 promoted = 1
         else:  # during bootstrap the newest net is always the best guess
@@ -255,7 +278,7 @@ def main(argv: list[str] | None = None) -> None:
 
         score_vs_baseline = ""
         if it % a.baseline_every == 0 or it == done_iters + a.iterations:
-            r = match(best_spec, a.baseline, a.eval_games, seed=99_000 + it, workers=workers)
+            r = match(best_spec, a.baseline, a.baseline_games, seed=99_000 + it, workers=workers)
             score_vs_baseline = f"{r['win_rate_a']:.3f}"
 
         minutes = last_minutes = (time.perf_counter() - t0) / 60
