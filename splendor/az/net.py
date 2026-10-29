@@ -14,8 +14,8 @@ import numpy as np
 from ..engine import N_ACTIONS
 from .encode import STATE_DIM
 
-HIDDEN = 256
-BLOCKS = 3
+HIDDEN = 384
+BLOCKS = 4
 
 
 def build_torch_net(hidden: int = HIDDEN, blocks: int = BLOCKS):

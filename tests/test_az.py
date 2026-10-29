@@ -92,3 +92,20 @@ def test_gate_needs_a_clear_win():
     assert not gate_passed(0.55, 100, 1.28)  # 55% of 100 games is within noise
     assert gate_passed(0.60, 100, 1.28)
     assert gate_passed(0.55, 1000, 1.28)
+
+
+def test_train_net_starts_fresh_when_the_saved_net_has_another_size(tmp_path):
+    import numpy as np
+
+    from splendor.az.train import train_net
+    from splendor.engine import N_ACTIONS
+
+    torch.save(build_torch_net(64, 1).state_dict(), tmp_path / "latest.pt")
+    rng = np.random.default_rng(0)
+    X = rng.random((64, STATE_DIM), dtype=np.float32)
+    P = np.full((64, N_ACTIONS), 1 / N_ACTIONS, np.float32)
+    Z = rng.choice([-1.0, 1.0], 64).astype(np.float32)
+    train_net(tmp_path, X, P, Z, steps=2, batch=16, lr=1e-3, weight_decay=0.0, fresh=(X[:8], Z[:8]),
+              new_net_steps=3)
+    build_torch_net().load_state_dict(torch.load(tmp_path / "latest.pt"))  # now the default size
+    NumpyNet(tmp_path / "latest.npz")(X[0])

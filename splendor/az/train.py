@@ -104,19 +104,24 @@ def selfplay_game(args) -> tuple[list, list, list, list]:
 # ---------------------------------------------------------------- training
 
 def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float, weight_decay: float,
-              fresh: tuple[np.ndarray, np.ndarray]) -> tuple[float, float, float]:
+              fresh: tuple[np.ndarray, np.ndarray], new_net_steps: int = 0) -> tuple[float, float, float]:
     """Train `steps` minibatches sampled uniformly from the buffer (Z: value targets).
     Returns (policy loss, value loss, value loss on `fresh` positions measured *before*
     training). The fresh loss is not inflated by memorisation, so a gap between it and the
-    training value loss means the net is overfitting the buffer."""
+    training value loss means the net is overfitting the buffer.
+    If latest.pt is missing or has a different size than net.HIDDEN x net.BLOCKS, a new net
+    is started and gets `new_net_steps` extra minibatches to learn the whole buffer first."""
     import torch
     from .net import build_torch_net, export_numpy
 
     torch.set_num_threads(max(1, (os.cpu_count() or 2) - 1))
     net = build_torch_net()
     latest = out / "latest.pt"
-    if latest.exists():
+    try:
         net.load_state_dict(torch.load(latest))
+    except (FileNotFoundError, RuntimeError):  # RuntimeError: saved net has another size
+        print(f"  starting a new network, {new_net_steps} extra minibatches on the buffer")
+        steps += new_net_steps
     net.eval()
     with torch.no_grad():
         _, v = net(torch.from_numpy(fresh[0]))
@@ -187,9 +192,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--weight-decay", type=float, default=0.05, help="AdamW weight decay (regularisation)")
     ap.add_argument("--q-mix", type=float, default=0.75,
                     help="value target = (1 - q) * game result + q * search value at that move")
-    ap.add_argument("--gate-games", type=int, default=100, help="games between the new net and the best")
-    ap.add_argument("--gate-z", type=float, default=1.28,
-                    help="promote only if score - z * standard error > 50%% (1.28: 90%% one-sided)")
+    ap.add_argument("--gate-games", type=int, default=200, help="games between the new net and the best")
+    ap.add_argument("--gate-z", type=float, default=1.65,
+                    help="promote only if score - z * standard error > 50%% (1.65: 95%% one-sided)")
+    ap.add_argument("--new-net-steps", type=int, default=3000,
+                    help="extra minibatches when a new (e.g. resized) network is started")
     ap.add_argument("--eval-sims", type=int, default=200)
     ap.add_argument("--baseline", default="mcts:iters=400")
     ap.add_argument("--baseline-games", type=int, default=100)
@@ -276,7 +283,8 @@ def main(argv: list[str] | None = None) -> None:
         steps = max(1, math.ceil(a.reuse * len(xs) / a.batch))
         fresh = (np.stack(xs), np.asarray(zs, np.float32))
         target = ((1 - a.q_mix) * Z + a.q_mix * Q).astype(np.float32)
-        pl, vl, fvl = train_net(out, X, P, target, steps, a.batch, a.lr, a.weight_decay, fresh)
+        pl, vl, fvl = train_net(out, X, P, target, steps, a.batch, a.lr, a.weight_decay, fresh,
+                                a.new_net_steps)
         print(f"  it {it}: {steps} minibatches from {len(X)} positions, policy loss {pl:.3f}, "
               f"value loss {vl:.3f} (fresh games {fvl:.3f})")
 
