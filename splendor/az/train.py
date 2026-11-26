@@ -171,11 +171,13 @@ def keep_awake() -> None:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m splendor train", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--iterations", type=int, default=40, help="maximum iterations to run")
+    ap.add_argument("--iterations", type=int, default=None,
+                    help="maximum iterations to run (default: 40, or no limit when --until is given)")
     ap.add_argument("--until", default=None, metavar="HH:MM",
                     help="don't start an iteration that would end after this local time")
     ap.add_argument("--games", type=int, default=360, help="self-play games per iteration")
-    ap.add_argument("--sims", type=int, default=320, help="simulations per recorded move in self-play")
+    ap.add_argument("--sims", type=int, default=800,
+                    help="simulations per recorded move in self-play (more search = better targets)")
     ap.add_argument("--record", type=float, default=0.25, help="fraction of moves searched fully and recorded")
     ap.add_argument("--fast-sims", type=int, default=64, help="simulations for the other (unrecorded) moves")
     ap.add_argument("--bootstrap", type=int, default=3, help="initial iterations played by heuristic MCTS")
@@ -185,7 +187,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--teacher-sims", type=int, default=1600, help="simulations per recorded move of the teacher")
     ap.add_argument("--temp-moves", type=int, default=16, help="exploratory (sampled) moves per game")
     ap.add_argument("--buffer", type=int, default=150_000, help="replay buffer size (positions)")
-    ap.add_argument("--reuse", type=float, default=2.0,
+    ap.add_argument("--reuse", type=float, default=3.0,
                     help="training samples per new position (minibatches = reuse * new / batch)")
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3)
@@ -205,6 +207,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", default="runs/az")
     ap.add_argument("--keep-awake", action="store_true", help="prevent idle sleep while training (Windows)")
     a = ap.parse_args(argv)
+    if a.iterations is None:  # a deadline alone must not be cut short by the default cap
+        a.iterations = 10**6 if a.until else 40
     if a.keep_awake:
         keep_awake()
 
