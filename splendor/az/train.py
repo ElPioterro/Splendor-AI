@@ -169,14 +169,15 @@ def gate_passed(score: float, games: int, z: float) -> bool:
 
 def keep_awake() -> None:
     """Ask Windows not to idle-sleep while this process runs (no power settings are changed;
-    the request ends with the process). Closing the lid or pressing power still sleeps."""
+    the request ends with the process; it keeps the screen on). Closing the lid or pressing power still sleeps."""
     if sys.platform != "win32":
         print("--keep-awake only works on Windows; ignoring.")
         return
     import ctypes
 
-    es_continuous, es_system_required = 0x80000000, 0x00000001
-    if ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required):
+    # ES_DISPLAY_REQUIRED too: on Modern Standby laptops a display timeout puts the system to sleep
+    es_continuous, es_system_required, es_display_required = 0x80000000, 0x00000001, 0x00000002
+    if ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required | es_display_required):
         print("Keeping the computer awake while training.")
 
 

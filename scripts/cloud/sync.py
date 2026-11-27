@@ -28,11 +28,14 @@ TIMEOUT = 600  # seconds for one copy (the buffer is ~10 MB gzipped)
 
 
 def keep_awake() -> None:
-    """Ask Windows not to idle-sleep while this process runs (no settings are changed)."""
+    """Ask Windows not to idle-sleep while this process runs (no settings are changed).
+    The display must be kept on too: on Modern Standby laptops the screen timing out *is*
+    the sleep ("Idle Timeout" in the event log), whatever ES_SYSTEM_REQUIRED says."""
     if sys.platform == "win32":
         import ctypes
 
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+        es_continuous, es_system, es_display = 0x80000000, 0x00000001, 0x00000002
+        ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system | es_display)
 
 
 def _run(cmd: list[str]) -> bool:
