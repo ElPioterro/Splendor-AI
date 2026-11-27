@@ -11,6 +11,7 @@ import json
 import math
 import os
 import random
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
@@ -134,11 +135,28 @@ def _elo_from_p(p: float) -> float:
     return -400 * math.log10(1 / p - 1)
 
 
+def full_speed() -> None:
+    """Opt this process out of Windows power throttling (EcoQoS). Windows 11 runs background
+    processes without a visible window (training started hidden, pool workers) at low clock
+    speed on the efficiency cores; this asks for normal speed for this process only (no
+    system setting changes). Used as the initializer of every worker pool. No-op elsewhere."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    class State(ctypes.Structure):  # PROCESS_POWER_THROTTLING_STATE
+        _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+
+    st = State(1, 0x1, 0x0)  # control EXECUTION_SPEED, state off = never throttle
+    k32 = ctypes.windll.kernel32
+    k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(st), ctypes.sizeof(st))  # 4: ProcessPowerThrottling
+
+
 def _map(fn, items, workers):
     workers = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
     if workers <= 1 or len(items) <= 1:
         for it in items:
             yield fn(it)
         return
-    with ProcessPoolExecutor(workers) as ex:
+    with ProcessPoolExecutor(workers, initializer=full_speed) as ex:
         yield from ex.map(fn, items)

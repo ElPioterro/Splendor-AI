@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 
 from ..agents import MCTSAgent
-from ..arena import MAX_TURNS, match
+from ..arena import MAX_TURNS, full_speed, match
 from ..engine import N_ACTIONS, apply_action, determinize, new_game
 from .agent import AlphaZeroAgent
 from .encode import STATE_DIM, encode
@@ -222,6 +222,7 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     if a.iterations is None:  # a deadline alone must not be cut short by the default cap
         a.iterations = 10**6 if a.until else 40
+    full_speed()  # the torch training step runs in this process
     if a.keep_awake:
         keep_awake()
 
@@ -282,7 +283,7 @@ def main(argv: list[str] | None = None) -> None:
             sims, record, fast_sims = a.bootstrap_sims, 1.0, a.bootstrap_sims
         jobs = [(kind, model, sims, it * 100_000 + g, a.temp_moves, record, fast_sims) for g in range(a.games)]
         xs, ps, zs, qs = [], [], [], []
-        with ProcessPoolExecutor(workers) as ex:
+        with ProcessPoolExecutor(workers, initializer=full_speed) as ex:
             for k, (gx, gp, gz, gq) in enumerate(ex.map(selfplay_game, jobs), 1):
                 xs += gx
                 ps += gp
