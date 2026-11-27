@@ -3,14 +3,21 @@ and runs games between a human and an AI agent.
 
 The browser never sees hidden information: decks are sent as sizes only and the
 opponent's blind-reserved cards as their tier only.
+
+Every game is recorded in runs/games/: one JSON file per game (the full starting state
+including the deck order, every action, the AI's search summary per move, undos and hints;
+rewritten after each move, so unfinished games are kept too) and a line in results.csv when
+a game ends.
 """
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 import random
 import threading
+import time
 import uuid
 import webbrowser
 from dataclasses import dataclass, field
@@ -38,6 +45,9 @@ LEVELS = [
     {"id": "master", "name": "Master", "spec": "mcts:time=4", "blurb": "Deep tree search, 4 s per move."},
 ]
 AZ_MODEL = RUNS_DIR / "az" / "best.npz"
+GAMES_DIR = RUNS_DIR / "games"
+RESULT_FIELDS = ["finished", "level", "human_seat", "result", "your_points", "ai_points", "rounds",
+                 "undos", "hints", "model_iteration", "file"]
 
 
 def available_levels() -> list[dict]:
@@ -58,6 +68,8 @@ class Session:
     log: list[dict] = field(default_factory=list)
     history: list[tuple[State, int]] = field(default_factory=list)  # (state, log length) for undo
     lock: threading.Lock = field(default_factory=threading.Lock)
+    moves: list[int] = field(default_factory=list)  # action ids, parallel to log
+    record: dict = field(default_factory=dict)  # game record metadata (see _save_record)
 
     @property
     def human(self) -> int:
@@ -101,6 +113,14 @@ def create_game(req: NewGame):
     sid = uuid.uuid4().hex[:12]
     sess = Session(new_game(2, rng=rng), seats, level["id"], rng)
     sess.agents = {i: make_agent(sp, seed=rng.randrange(1 << 30)) for i, sp in enumerate(seats) if sp}
+    s = sess.state
+    sess.record = {
+        "id": sid, "started": time.strftime("%Y-%m-%d %H:%M:%S"), "level": level["id"],
+        "opponent": level["spec"], "model_iteration": _model_iteration(level["spec"]), "human_seat": seat,
+        "undos": 0, "hints": 0,  # deep copy: to_dict shares lists with the live state
+        "initial": copy.deepcopy({**s.to_dict(), "decks": s.decks}),
+        "file": f"{time.strftime('%Y%m%d-%H%M%S')}_{level['id']}_{sid}.json",
+    }
     SESSIONS[sid] = sess
     return {"id": sid, **view(sess)}
 
@@ -155,6 +175,9 @@ def undo(sid: str):
         state, log_len = sess.history.pop()
         sess.state = state
         del sess.log[log_len:]
+        del sess.moves[log_len:]
+        sess.record["undos"] += 1
+        _save_record(sess)
         return view(sess)
 
 
@@ -167,6 +190,7 @@ def hint(sid: str):
             raise HTTPException(409, "not your turn")
         adviser = MCTSAgent(time_limit=1.5, seed=sess.rng.randrange(1 << 30))
         a = adviser.act(determinize(s, s.current, sess.rng))
+        sess.record["hints"] += 1
         return {"action": action_info(s, a), **_think_summary(s, adviser.info())}
 
 
@@ -193,6 +217,54 @@ def _apply(sess: Session, a: int, by: str, think: dict | None = None) -> None:
         entry["think"] = think
     apply_action(s, a)
     sess.log.append(entry)
+    sess.moves.append(a)
+    _save_record(sess)
+
+
+def _model_iteration(spec: str) -> int | None:
+    """Training iteration of the AlphaZero net behind `spec` (last promotion in its log.csv)."""
+    if not spec.startswith("az:"):
+        return None
+    log = AZ_MODEL.parent / "log.csv"
+    try:
+        with log.open(encoding="utf-8") as f:
+            promoted = [r["iteration"] for r in csv.DictReader(f) if r.get("promoted") == "1"]
+        return int(promoted[-1]) if promoted else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _save_record(sess: Session) -> None:
+    """Write the game record (never fails the game: recording is best effort)."""
+    rec, s = sess.record, sess.state
+    if not rec or not sess.moves:
+        return
+    me = sess.human
+    out = {**rec, "updated": time.strftime("%Y-%m-%d %H:%M:%S"), "done": s.done,
+           "moves": [{**e, "id": m} for e, m in zip(sess.log, sess.moves)]}
+    if s.done:
+        winners = list(s.winners)
+        result = "draw" if len(winners) > 1 else ("win" if me in winners else "loss")
+        out["result"] = {"result": result, "winners": winners, "points": s.points,
+                         "cards": [len(b) for b in s.bought], "rounds": s.round_number() + 1}
+    try:
+        GAMES_DIR.mkdir(parents=True, exist_ok=True)
+        (GAMES_DIR / rec["file"]).write_text(json.dumps(out, indent=1), encoding="utf-8")
+        if s.done and not rec.get("scored"):
+            rec["scored"] = True
+            res = GAMES_DIR / "results.csv"
+            new = not res.exists()
+            with res.open("a", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=RESULT_FIELDS)
+                if new:
+                    w.writeheader()
+                w.writerow({"finished": out["updated"], "level": rec["level"], "human_seat": me,
+                            "result": out["result"]["result"], "your_points": s.points[me],
+                            "ai_points": s.points[1 - me], "rounds": out["result"]["rounds"],
+                            "undos": rec["undos"], "hints": rec["hints"],
+                            "model_iteration": rec["model_iteration"] or "", "file": rec["file"]})
+    except OSError as e:
+        print(f"could not save the game record: {e}")
 
 
 def _think_summary(s: State, info: dict) -> dict:
