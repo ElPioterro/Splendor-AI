@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 KEY = str(Path.home() / ".ssh" / "splendor_cloud")
 TOKEN = Path.home() / ".splendor_hcloud_token"
-STATE = ["best.npz", "latest.pt", "latest.npz", "buffer.npz", "log.csv"]
+STATE = ["best.npz", "latest.pt", "latest_opt.pt", "latest.npz", "buffer.npz", "log.csv"]
 
 
 def run(*cmd: str, stdin=None) -> None:
@@ -55,9 +55,10 @@ def main() -> None:
 
     tmp = Path(tempfile.mkdtemp())
     run("git", "-C", str(ROOT), "archive", "--format=tar", "-o", str(tmp / "code.tar"), "HEAD")
-    with tarfile.open(tmp / "run.tar.gz", "w:gz", compresslevel=1) as t:  # ~7x smaller: uploads are slow
+    with tarfile.open(tmp / "run.tar.gz", "w:gz", compresslevel=6) as t:  # ~9x smaller: uploads are slow
         for f in state:
-            t.add(ROOT / "runs" / "az" / f, arcname=f"az/{f}")
+            if (ROOT / "runs" / "az" / f).exists():  # latest_opt.pt is missing before the first run
+                t.add(ROOT / "runs" / "az" / f, arcname=f"az/{f}")
     run("scp", "-i", KEY, "-q", str(tmp / "code.tar"), str(tmp / "run.tar.gz"), f"{host}:")
     with TOKEN.open("rb") as tok:
         run(*ssh, "umask 077 && cat > ~/.hcloud_token", stdin=tok)

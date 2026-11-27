@@ -110,23 +110,34 @@ def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float, weight_deca
     training). The fresh loss is not inflated by memorisation, so a gap between it and the
     training value loss means the net is overfitting the buffer.
     If latest.pt is missing or has a different size than net.HIDDEN x net.BLOCKS, a new net
-    is started and gets `new_net_steps` extra minibatches to learn the whole buffer first."""
+    is started and gets `new_net_steps` extra minibatches to learn the whole buffer first.
+    The optimizer state is kept in latest_opt.pt between iterations: a fresh AdamW every
+    iteration (only ~60-120 minibatches) never gets good moment estimates."""
     import torch
     from .net import build_torch_net, export_numpy
 
     torch.set_num_threads(max(1, (os.cpu_count() or 2) - 1))
     net = build_torch_net()
-    latest = out / "latest.pt"
+    latest, opt_path = out / "latest.pt", out / "latest_opt.pt"
+    new_net = False
     try:
         net.load_state_dict(torch.load(latest))
     except (FileNotFoundError, RuntimeError):  # RuntimeError: saved net has another size
         print(f"  starting a new network, {new_net_steps} extra minibatches on the buffer")
         steps += new_net_steps
+        new_net = True
     net.eval()
     with torch.no_grad():
         _, v = net(torch.from_numpy(fresh[0]))
         fresh_vl = float(((v - torch.from_numpy(fresh[1])) ** 2).mean())
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
+    if not new_net and opt_path.exists():
+        try:
+            opt.load_state_dict(torch.load(opt_path))
+        except (RuntimeError, ValueError, KeyError):
+            print("  optimizer state does not fit the network; starting a new one")
+        for g in opt.param_groups:  # the saved state carries the old lr: use the current one
+            g["lr"], g["weight_decay"] = lr, weight_decay
     Xt, Pt, Zt = torch.from_numpy(X), torch.from_numpy(P), torch.from_numpy(Z)
     n = len(Xt)
     pl_sum = vl_sum = 0.0
@@ -143,6 +154,7 @@ def train_net(out: Path, X, P, Z, steps: int, batch: int, lr: float, weight_deca
         pl_sum += pl.item()
         vl_sum += vl.item()
     torch.save(net.state_dict(), latest)
+    torch.save(opt.state_dict(), opt_path)
     export_numpy(net, out / "latest.npz")
     return pl_sum / max(1, steps), vl_sum / max(1, steps), fresh_vl
 
@@ -190,7 +202,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--reuse", type=float, default=3.0,
                     help="training samples per new position (minibatches = reuse * new / batch)")
     ap.add_argument("--batch", type=int, default=256)
-    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--lr", type=float, default=1e-4,
+                    help="AdamW learning rate (1e-3 until iteration 436; dropping to 1e-4 gave +65 Elo)")
     ap.add_argument("--weight-decay", type=float, default=0.05, help="AdamW weight decay (regularisation)")
     ap.add_argument("--q-mix", type=float, default=0.75,
                     help="value target = (1 - q) * game result + q * search value at that move")

@@ -76,6 +76,7 @@ def main() -> None:
         stamp = time.strftime("%H:%M")
         if all(fetch(host, f"splendor/runs/az/{f}", dest) for f in small):
             failing_since = None
+            fetch(host, "splendor/runs/az/latest_opt.pt", dest)  # optional: absent before iteration 1
             last = (dest / "log.csv").read_text(encoding="utf-8").strip().splitlines()[-1].split(",")[0]
             print(f"{stamp} synced, last iteration {last}", flush=True)
         else:
@@ -92,7 +93,7 @@ def main() -> None:
         with gzip.open(gz, "rb") as src, open(dest / "buffer.npz", "wb") as out:
             shutil.copyfileobj(src, out)
         gz.unlink()
-    for f in small:  # final nets, written after the last copy
+    for f in [*small, "latest_opt.pt"]:  # final nets, written after the last copy
         fetch(host, f"splendor/runs/az/{f}", dest)
     ssh(host, "touch ~/FETCHED")
     print(f"{time.strftime('%H:%M')} training done, results in {dest}; the server now deletes itself", flush=True)
