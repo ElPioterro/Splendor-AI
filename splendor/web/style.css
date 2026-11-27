@@ -9,6 +9,14 @@
   --gold-soft: rgba(227, 181, 74, 0.18);
   --danger: #e06a5a;
   --ok: #6fcf8f;
+  --topbar: rgba(10, 15, 13, 0.85);
+  --raised: #18221f;          /* modal / toast background */
+  --line: rgba(255, 255, 255, 0.05);
+  --line-2: rgba(255, 255, 255, 0.1);
+  --fill-2: rgba(255, 255, 255, 0.07);
+  --ai: #8fb6ff;
+  --s-gold: #e3b54a; --s-blue: #8fb6ff; --s-green: #6fcf8f; --s-red: #d24646;  /* chart series */
+  color-scheme: dark;
 
   --c-white: #f4efe3;
   --c-blue: #2f6fd6;
@@ -24,6 +32,29 @@
   --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* Light theme: warm ivory table, deep gold accents (cards, gems and decks keep their colours). */
+:root[data-theme="light"] {
+  --bg: #f3ede0;
+  --felt: radial-gradient(1200px 700px at 30% 20%, #fdfaf3 0%, #f2ebdc 55%, #e8dfcb 100%);
+  --panel: rgba(255, 255, 255, 0.62);
+  --panel-border: rgba(150, 110, 30, 0.24);
+  --text: #261f14;
+  --muted: #6b6150;
+  --gold: #9c6d0e;
+  --gold-soft: rgba(176, 128, 26, 0.13);
+  --danger: #b8402f;
+  --ok: #2c8a50;
+  --topbar: rgba(251, 248, 240, 0.88);
+  --raised: #fffdf8;
+  --line: rgba(70, 50, 20, 0.08);
+  --line-2: rgba(70, 50, 20, 0.16);
+  --fill-2: rgba(70, 50, 20, 0.07);
+  --ai: #2f62c4;
+  --s-gold: #b07d16; --s-blue: #2f62c4; --s-green: #2c8a50; --s-red: #c0392b;
+  color-scheme: light;
+}
+.theme-toggle { width: 36px; padding: 7px 0; text-align: center; }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body {
@@ -33,7 +64,7 @@ body {
   font: 14px/1.45 var(--sans);
 }
 button { font: inherit; color: inherit; }
-code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+code { background: var(--fill-2); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
 [hidden] { display: none !important; }
 
 /* ---------- Top bar ---------- */
@@ -41,7 +72,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
   position: sticky; top: 0; z-index: 20; min-height: 56px;
   display: flex; align-items: center; gap: 16px;
   padding: 10px 20px;
-  background: rgba(10, 15, 13, 0.85);
+  background: var(--topbar);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--panel-border);
 }
@@ -169,7 +200,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 }
 .overlay button.buy { background: linear-gradient(180deg, #f0c665, #c9932b); color: #1b1407; }
 .overlay button:disabled { opacity: .35; cursor: default; }
-.card.empty { background: rgba(255,255,255,.03); border: 1px dashed rgba(255,255,255,.12); box-shadow: none; }
+.card.empty { background: var(--line); border: 1px dashed var(--line-2); box-shadow: none; }
 
 .deck {
   display: grid; place-items: center; text-align: center;
@@ -181,7 +212,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .deck.tier2 { --deck-bg: #4a3d1f; }
 .deck.tier3 { --deck-bg: #2a3557; }
 .deck .tier-label { font: 700 30px var(--serif); color: var(--gold); line-height: 1; }
-.deck .count { font-size: 11.5px; color: var(--muted); }
+.deck .count { font-size: 11.5px; color: rgba(236, 230, 214, .65); }  /* decks are dark in both themes */
 .deck.empty { opacity: .35; }
 
 .mini-card { --card-w: 84px; --card-h: 112px; }
@@ -229,7 +260,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .hold .power { font-size: 10.5px; color: var(--muted); }
 .extras { display: flex; gap: 10px; align-items: center; }
 .reserved { display: flex; gap: 6px; }
-.reserved .slot { width: 84px; height: 112px; border-radius: 9px; border: 1px dashed rgba(255,255,255,.1); }
+.reserved .slot { width: 84px; height: 112px; border-radius: 9px; border: 1px dashed var(--line-2); }
 .tok-total { font-size: 12px; color: var(--muted); }
 .tok-total.full { color: var(--danger); }
 
@@ -253,21 +284,21 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .bank-buttons .btn { flex: 1; }
 
 /* ---------- Insight & log ---------- */
-.insight .meter { height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; margin: 6px 0 10px; }
+.insight .meter { height: 8px; border-radius: 4px; background: var(--fill-2); overflow: hidden; margin: 6px 0 10px; }
 .insight .meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--danger), var(--gold), var(--ok)); }
 .insight .row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
 .insight .top { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; }
-.insight .top li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-top: 1px solid rgba(255,255,255,.05); }
+.insight .top li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-top: 1px solid var(--line); }
 .insight .top li span:last-child { color: var(--muted); white-space: nowrap; }
 .log ol { margin: 0; padding: 0; list-style: none; max-height: 340px; overflow-y: auto; font-size: 12.5px; }
-.log li { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.05); display: flex; gap: 8px; }
+.log li { padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; }
 .log li .who { width: 34px; flex: none; font-weight: 600; }
-.log li.ai .who { color: #8fb6ff; }
+.log li.ai .who { color: var(--ai); }
 .log li.you .who { color: var(--gold); }
 .log li .r { color: var(--muted); margin-left: auto; flex: none; }
 
 /* ---------- Effects ---------- */
-@keyframes flash { 0% { box-shadow: 0 0 0 3px #8fb6ff, 0 0 28px #8fb6ff; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes flash { 0% { box-shadow: 0 0 0 3px var(--ai), 0 0 28px var(--ai); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .flash { animation: flash 1.6s ease-out; }
 @keyframes pop { 0% { transform: scale(1.18); } 100% { transform: scale(1); } }
 .pop { animation: pop .35s ease-out; }
@@ -275,7 +306,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 /* ---------- Modal & toast ---------- */
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 50; padding: 16px; }
 .modal-card {
-  background: #18221f; border: 1px solid var(--panel-border); border-radius: 14px; padding: 24px;
+  background: var(--raised); border: 1px solid var(--panel-border); border-radius: 14px; padding: 24px;
   max-width: 520px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,.6);
 }
 .modal-card h2 { font: 700 30px var(--serif); margin: 0 0 6px; }
@@ -289,7 +320,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .modal-card .btns { display: flex; gap: 10px; }
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
-  background: #1e2b27; border: 1px solid var(--panel-border); padding: 10px 18px; border-radius: 10px;
+  background: var(--raised); border: 1px solid var(--panel-border); padding: 10px 18px; border-radius: 10px;
   box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 13.5px;
 }
 
@@ -298,7 +329,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; margin-top: 20px; }
 .chart { width: 100%; height: auto; display: block; }
 .chart text { fill: var(--muted); font-size: 11px; font-family: var(--sans); }
-.chart .grid { stroke: rgba(255,255,255,.07); }
+.chart .grid { stroke: var(--line-2); }
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .ladder-row { display: grid; grid-template-columns: minmax(0, 1fr) 60px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
@@ -383,3 +414,12 @@ code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; 
 @media (min-width: 1100px) and (min-height: 560px) and (max-height: 760px) {
   .insight .top { display: none; }  /* keep the log usable on short screens */
 }
+
+/* ---------- Light theme: softer shadows (low specificity, so highlight states still win) ---------- */
+:where(:root[data-theme="light"]) .card,
+:where(:root[data-theme="light"]) .deck,
+:where(:root[data-theme="light"]) .noble { box-shadow: 0 1px 0 rgba(0,0,0,.18), 0 5px 12px rgba(60,40,10,.18); }
+:where(:root[data-theme="light"]) .card.affordable { box-shadow: 0 0 0 2px var(--gold), 0 0 16px rgba(176,128,26,.45); }
+:where(:root[data-theme="light"]) .card.empty { box-shadow: none; }
+:where(:root[data-theme="light"]) .noble.near { box-shadow: 0 0 0 2px var(--gold), 0 5px 12px rgba(60,40,10,.18); }
+:where(:root[data-theme="light"]) .modal { background: rgba(40, 30, 10, .35); }

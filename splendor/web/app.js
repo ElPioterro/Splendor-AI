@@ -536,22 +536,22 @@ async function loadStats() {
   // tuning
   $("#tune-chart").innerHTML = st.tune.length
     ? lineChart([
-        { name: "best vs champion", color: "#e3b54a", pts: st.tune.map((r, i) => [i + 1, +r.best]) },
-        { name: "population mean", color: "#8fb6ff", pts: st.tune.map((r, i) => [i + 1, +r.mean]) },
+        { name: "best vs champion", color: "var(--s-gold)", pts: st.tune.map((r, i) => [i + 1, +r.best]) },
+        { name: "population mean", color: "var(--s-blue)", pts: st.tune.map((r, i) => [i + 1, +r.mean]) },
       ], { y0: 0.3, y1: 0.8, xLabel: "generation" })
     : `<div class="empty-note">No tuning run yet — <code>python -m splendor tune</code>.</div>`;
   // alphazero
   const az = st.az || [];
   $("#az-chart").innerHTML = az.some((r) => r.score_vs_baseline)
-    ? lineChart([{ name: "score vs MCTS baseline", color: "#6fcf8f",
+    ? lineChart([{ name: "score vs MCTS baseline", color: "var(--s-green)",
         pts: az.filter((r) => r.score_vs_baseline !== "").map((r) => [+r.iteration, +r.score_vs_baseline]) }],
         { y0: 0, y1: 1, xLabel: "iteration" })
     : `<div class="empty-note">No AlphaZero training yet — <code>python -m splendor train</code>.</div>`;
   $("#az-loss").innerHTML = az.length
     ? lineChart([
-        { name: "policy loss", color: "#e3b54a", pts: az.map((r) => [+r.iteration, +r.policy_loss]) },
-        { name: "value loss", color: "#d24646", pts: az.map((r) => [+r.iteration, +r.value_loss]) },
-        { name: "value loss on fresh games", color: "#8fb6ff",
+        { name: "policy loss", color: "var(--s-gold)", pts: az.map((r) => [+r.iteration, +r.policy_loss]) },
+        { name: "value loss", color: "var(--s-red)", pts: az.map((r) => [+r.iteration, +r.value_loss]) },
+        { name: "value loss on fresh games", color: "var(--s-blue)",
           pts: az.filter((r) => r.fresh_value_loss).map((r) => [+r.iteration, +r.fresh_value_loss]) },
       ], { xLabel: "iteration" })
     : `<div class="empty-note">—</div>`;
@@ -574,7 +574,7 @@ function lineChart(series, opt = {}) {
   g += `<text x="${W - R}" y="${H - 6}" text-anchor="end">${opt.xLabel || ""} ${x1}</text><text x="${L}" y="${H - 6}">${x0}</text>`;
   for (const s of series) {
     const d = s.pts.map((p, i) => `${i ? "L" : "M"}${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join("");
-    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2"/>`;
+    g += `<path d="${d}" fill="none" style="stroke:${s.color}" stroke-width="2"/>`;
   }
   const legend = series.map((s) => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join("");
   return `<svg class="chart" viewBox="0 0 ${W} ${H}">${g}</svg><div class="legend">${legend}</div>`;
@@ -587,4 +587,21 @@ function lineChart(series, opt = {}) {
   renderMenu();
   const start = location.hash.replace("#", "");
   show(start === "stats" ? "stats" : "menu");
+})();
+
+// ---------------------------------------------------------------- theme
+// Light / dark: the choice is remembered per browser; without one the system setting decides.
+(function themeToggle() {
+  const btn = document.getElementById("btn-theme");
+  const apply = (t) => {
+    document.documentElement.dataset.theme = t;
+    btn.textContent = t === "light" ? "☾" : "☀";
+    btn.title = t === "light" ? "Switch to dark theme" : "Switch to light theme";
+  };
+  apply(document.documentElement.dataset.theme || "dark");
+  btn.addEventListener("click", () => {
+    const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    apply(t);
+    try { localStorage.setItem("theme", t); } catch (e) { /* storage unavailable: theme lasts this visit */ }
+  });
 })();

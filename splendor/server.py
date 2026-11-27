@@ -91,6 +91,16 @@ class ActionReq(BaseModel):
 app = FastAPI(title="Splendor AI")
 
 
+@app.middleware("http")
+async def no_stale_ui(request, call_next):
+    """Make the browser revalidate the page and its static files on every load, so an updated
+    UI shows up right away instead of a cached old style.css / app.js."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/api/meta")
 def meta():
     return {
