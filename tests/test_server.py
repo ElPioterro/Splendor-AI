@@ -80,3 +80,13 @@ def test_games_are_recorded_and_replayable(games_dir):
     assert s.done and s.points == [p["points"] for p in v["state"]["players"]]
     rows = (games_dir / "results.csv").read_text(encoding="utf-8").splitlines()
     assert len(rows) == 2 and rec["file"] in rows[1]
+
+
+def test_bundled_grandmaster_when_no_training(monkeypatch, tmp_path):
+    """A fresh clone has no runs/az: the Grandmaster level then plays the bundled champion."""
+    monkeypatch.setattr(server, "AZ_MODEL", tmp_path / "missing.npz")
+    gm = next(lv for lv in server.available_levels() if lv["id"] == "grandmaster")
+    assert server.BUNDLED_MODEL.as_posix() in gm["spec"]
+    assert server._model_iteration(gm["spec"]) == 532
+    g = client.post("/api/games", json={"level": "grandmaster", "human_seat": 1}).json()
+    assert client.post(f"/api/games/{g['id']}/ai").json()["your_turn"]

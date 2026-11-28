@@ -44,6 +44,9 @@ LEVELS = [
     {"id": "expert", "name": "Expert", "spec": "mcts:time=1.5", "blurb": "Tree search, 1.5 s per move."},
     {"id": "master", "name": "Master", "spec": "mcts:time=4", "blurb": "Deep tree search, 4 s per move."},
 ]
+# The UI plays your own training's best net if there is one, else the bundled champion
+# (iteration 532 of the 2026 training, ~80% vs MCTS-1600 with 8x fewer simulations).
+BUNDLED_MODEL = Path(__file__).parent / "data" / "grandmaster.npz"
 AZ_MODEL = RUNS_DIR / "az" / "best.npz"
 GAMES_DIR = RUNS_DIR / "games"
 RESULT_FIELDS = ["finished", "level", "human_seat", "result", "your_points", "ai_points", "rounds",
@@ -52,8 +55,9 @@ RESULT_FIELDS = ["finished", "level", "human_seat", "result", "your_points", "ai
 
 def available_levels() -> list[dict]:
     levels = list(LEVELS)
-    if AZ_MODEL.exists():
-        levels.append({"id": "grandmaster", "name": "Grandmaster", "spec": f"az:model={AZ_MODEL.as_posix()},time=3",
+    model = AZ_MODEL if AZ_MODEL.exists() else BUNDLED_MODEL
+    if model.exists():
+        levels.append({"id": "grandmaster", "name": "Grandmaster", "spec": f"az:model={model.as_posix()},time=3",
                        "blurb": "AlphaZero network + search (self-play trained)."})
     return levels
 
@@ -235,6 +239,8 @@ def _model_iteration(spec: str) -> int | None:
     """Training iteration of the AlphaZero net behind `spec` (last promotion in its log.csv)."""
     if not spec.startswith("az:"):
         return None
+    if BUNDLED_MODEL.as_posix() in spec:
+        return 532
     log = AZ_MODEL.parent / "log.csv"
     try:
         with log.open(encoding="utf-8") as f:
