@@ -66,6 +66,24 @@ Training output goes to `runs/` (ignored by git): `runs/az/best.npz` is your str
 and replaces the bundled one as the *Grandmaster* level; `runs/ladder.json`, `runs/tune_log.csv` and
 `runs/az/log.csv` feed the dashboard (*Training* in the UI).
 
+## Continuing the training
+
+The full training state at iteration 534 (champion net, the net being trained with its
+optimizer state, the 150,000-position replay buffer and the log of all 534 iterations) is
+attached to the GitHub release
+[`training-it534`](https://github.com/ElPioterro/Splendor-AI/releases/tag/training-it534)
+(40 MB). Unpack it into `runs/` and the trainer resumes where it stopped:
+
+```
+gh release download training-it534 -R ElPioterro/Splendor-AI     # or download it from the page
+mkdir runs
+tar -xzf splendor-training-it534.tar.gz -C runs                  # creates runs/az/
+python -m splendor train --until 07:00                           # resumes at iteration 535
+```
+
+The current defaults (800 simulations, learning rate 1e-4) are the recipe that produced the
+champion. On a laptop an iteration takes about an hour; on a 48-core server about 2.4 minutes.
+
 ## Training in the cloud
 
 Self-play is CPU-bound; a 48-core Hetzner CCX63 runs an iteration in ~2.4 minutes (a laptop:
